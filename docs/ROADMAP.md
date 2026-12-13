@@ -1,0 +1,16 @@
+# Roadmap (ajustée après l'étude du 13/12/2026)
+
+| Phase | Contenu | État |
+|---|---|---|
+| 0 — Initialisation | Dépôt, Loom, instructions, mémoire, VS Code | ✅ |
+| 1 — Étude et socle | 6 rapports dans docs/research, proposition d'architecture | ✅ en attente de validation |
+| 2 — Socle applicatif | FastAPI, SQLite + Alembic, auth UI, squelette React (Dashboard, Offers, Settings, System), Dockerfile non-root et healthcheck, CI, tests initiaux | ⏳ |
+| 3 — Découverte MVP | Connecteurs **Epic, Steam, GOG** (public), catalogue, déduplication, historique, filtres, liens officiels, planification toutes les 6 h | ⏳ |
+| 4 — Notifications | Webhooks Discord, rappels J-3/J-1/H-6, résumé hebdomadaire, déduplication | ⏳ |
+| 5 — Comptes | UI comptes, chiffrement, sessions, MFA interactif, vérification de possession (Steam officielle d'abord) | ⏳ |
+| 6 — Récupération | ClaimGuard, simulation, opt-in par plateforme, vérification de licence, repli manuel | ⏳ |
+| 7 — Extension | itch.io, Prime/Luna, Ubisoft, Humble/IndieGala (notification), PS Plus/Xbox (notification), DLC, calendrier, bibliothèque | ⏳ |
+| 8 — Industrialisation | Sécurité, performance (k6, Lighthouse), multi-arch, Ansible/Semaphore, sauvegarde et restauration | ⏳ |
+| 9 — Stabilisation | Revues croisées, recette par persona, version stable | ⏳ |
+
+Le MVP utile tient dans les phases 2 à 4 : découvrir, afficher et notifier, sans aucun compte.

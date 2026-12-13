@@ -14,9 +14,9 @@ playwright-report/
 test-results/
 
 # Données et secrets locaux
-data/
-config/
-secrets/
+/data/
+/config/
+/secrets/
 *.db
 *.sqlite
 *.sqlite3
@@ -29,7 +29,7 @@ cookies*.json
 sessions/
 
 # Recherche (dépôts tiers clonés, non fiables)
-research/
+/research/
 
 # Outils IA (état local)
 .loom/

@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "inputs": [
+    { "id": "goal", "type": "promptString", "description": "Objectif à confier aux agents" }
+  ],
+  "tasks": [
+    { "label": "ZeroLoot: Environment Doctor", "type": "shell", "command": "pwsh -NoProfile -File scripts/doctor.ps1", "problemMatcher": [] },
+    { "label": "ZeroLoot: Token Savings", "type": "shell", "command": "rtk gain", "problemMatcher": [] },
+    { "label": "ZeroLoot: Loom Dashboard", "type": "shell", "command": "loom open", "problemMatcher": [] },
+    { "label": "ZeroLoot: Resume Project", "type": "shell", "command": "loom status; git status --short --branch; code docs/HANDOVER.md", "problemMatcher": [] },
+    { "label": "ZeroLoot: Prepare Handover", "type": "shell", "command": "claude -p \"Mets à jour docs/HANDOVER.md et docs/CURRENT_STATE.md d'après git log et git diff depuis la dernière mise à jour. Concis, factuel.\"", "problemMatcher": [] },
+    { "label": "ZeroLoot: AI ECO", "type": "shell", "command": "loom orchestrate -w codex -p 1 --plan-only \"${input:goal}\"", "problemMatcher": [] },
+    { "label": "ZeroLoot: AI BALANCED", "type": "shell", "command": "loom orchestrate -o claude-code -w claude-code,codex -p 2 --plan-only \"${input:goal}\"", "problemMatcher": [] },
+    { "label": "ZeroLoot: AI EXPERT", "type": "shell", "command": "loom orchestrate -o claude-code -w claude-code,codex -p 4 --plan-only \"${input:goal}\"", "problemMatcher": [] },
+    { "label": "ZeroLoot: Security Audit", "type": "shell", "command": "gitleaks dir . --no-banner; trivy fs --scanners vuln,secret,misconfig --skip-dirs research --quiet .", "problemMatcher": [] }
+  ]
+}
