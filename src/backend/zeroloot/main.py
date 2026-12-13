@@ -43,8 +43,12 @@ async def require_json(request: Request, call_next):
     }:
         media = request.headers.get("content-type", "").partition(";")[0]
         if media.strip().lower() != "application/json":
-            return JSONResponse({"detail": "JSON requis"}, status_code=415)
-    response = await call_next(request)
+            response = JSONResponse({"detail": "JSON requis"}, status_code=415)
+        else:
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
+    # D006 : aucune réponse d'API mise en cache, y compris les retours anticipés.
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response

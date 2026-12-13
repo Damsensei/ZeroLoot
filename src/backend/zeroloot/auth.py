@@ -103,6 +103,12 @@ def login(body: Credentials, request: Request, response: Response):
             raise HTTPException(401, "Identifiants invalides") from None
         if not user:
             raise HTTPException(401, "Identifiants invalides")
+        if hasher.check_needs_rehash(user.password_hash):
+            # Paramètres Argon2 renforcés : on remplace le hash dans la même transaction.
+            conn.execute(
+                text("UPDATE users SET password_hash = :password_hash WHERE id = :id"),
+                {"password_hash": hasher.hash(body.password), "id": user.id},
+            )
         return sign_in(conn, request, response, user.id, body.username)
 
 

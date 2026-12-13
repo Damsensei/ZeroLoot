@@ -15,6 +15,7 @@
   - Appels API du frontend et étape frontend du Dockerfile conformes, sauf la déconnexion.
   - Détail dans docs/CURRENT_STATE.md.
 - Bug de déconnexion **corrigé** (tâche t8, 13/12/2026) : le client API envoie toujours `Content-Type: application/json` et un corps JSON (`{}` par défaut) sur POST/PUT/PATCH/DELETE. En cas d'échec de la déconnexion autre que 401, l'interface affiche une erreur et l'utilisateur reste connecté. Backend inchangé. Tests Vitest ajoutés (35 au total) et test de bout en bout réel : 204, puis 401 avec l'ancien cookie.
+- Revue de sécurité indépendante (Codex) : aucun point critique. Les 2 points mineurs sont corrigés (tâche t10 : nouveau hachage argon2 à la connexion si les paramètres ont changé ; `Cache-Control: no-store` aussi sur les réponses 415). Les 2 points importants (rate limiting du login, setup du premier lancement ouvert) sont suivis dans « Restant » et « Problèmes connus ».
 
 **En cours** : rien en exécution.
 
@@ -27,6 +28,7 @@
 6. Tâches VS Code : Start/Stop Dev, Run Tests, Quality Gates, Docker Build.
 7. Activer Serena sur le projet ZeroLoot (le code Python existe maintenant).
 8. Côté DMS-PROD : pousser le commit 133dce0 et lancer le synchroniseur Semaphore.
+9. Jeton de setup optionnel pour le premier lancement (fourni par l'environnement, exigé par `/api/v1/auth/setup` s'il est configuré).
 
 **Problèmes connus**
 - ~~Bug : la déconnexion ne fonctionne pas depuis l'interface~~ — **corrigé en t8** (le frontend envoie `{}` en JSON ; le contrôle 415 du backend, voulu contre le CSRF, est conservé).
