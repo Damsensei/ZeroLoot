@@ -35,17 +35,19 @@ Phases 0 et 1 terminées. Phase 2 (socle applicatif) intégrée et vérifiée en
 ## Base (migration `0001`)
 `settings` (key, value JSON, updated_at), `platforms` (slug unique, name, enabled), `offers` (platform_id → platforms, title, url, starts_at, ends_at, status, external_id, unique(platform_id, external_id)), `users` (username unique, password_hash argon2), `ui_sessions` (token_hash SHA-256 unique, user_id, expires_at à 7 jours).
 
-## Vérifié le 13/12/2026 dans le worktree d'intégration (t5)
+## Vérifié le 13/12/2026 dans le worktree d'intégration (t5, puis revérifié par t7)
 - Backend : `uv sync --frozen` OK. ruff check OK. ruff format OK (9 fichiers). pytest : 11 passés.
 - Frontend : `npm ci` OK (0 vulnérabilité). Lint OK, typecheck OK. Vitest : 25 tests passés (4 fichiers). Build OK (JS 272 kB, 86 kB gzip).
-- Test de bout en bout avec uvicorn local et un dossier de données temporaire (supprimé ensuite) :
-  - `/health` → 200 ; `/`, `/offers` et `/settings/x` → `index.html` ; `/api/v1/nope` → 404.
+- Test de bout en bout avec uvicorn local (`ZEROLOOT_DATA_DIR` = dossier temporaire système, supprimé ensuite ; `ZEROLOOT_STATIC_DIR` = chemin absolu de `src/frontend/dist`) :
+  - `/health` → 200 ; `/` et `/offers` → `index.html` ; `/assets/index-*.js` → 200 (`text/javascript`) ; `/api/v1/nope` → 404.
   - `system/info` sans cookie → 401 ; `auth/status` → `setup_required: true`.
   - setup → 200, cookie `HttpOnly; SameSite=strict; Path=/; Max-Age=604800` ; second setup → 409.
-  - `system/info` avec cookie → 200 (WAL, révision 0001).
-  - Déconnexion au format JSON → 204 ; connexion → 200.
+  - `system/info` avec cookie → 200 (WAL, révision 0001, `Cache-Control: no-store`).
+  - Déconnexion telle que l'envoie le frontend (POST sans corps ni `Content-Type`) → **415**, session toujours active. Déconnexion avec `{}` en JSON → 204, puis `authenticated: false` ; connexion → 200.
   - Mot de passe généré à l'exécution, jamais écrit.
-- gitleaks 8.30.1 (`gitleaks detect --source . --no-banner`, historique de 6 commits) : aucune fuite.
+- gitleaks 8.30.1 :
+  - `gitleaks git --no-banner` (historique, 8 commits) : aucune fuite.
+  - `gitleaks dir . --no-banner` : 2 alertes `generic-api-key`, toutes deux dans `src/backend/.venv/` (code de SQLAlchemy : `orm/mapped_collection.py`, `orm/unitofwork.py`). Faux positifs hors dépôt (`.venv` ignoré par Git). Aucune alerte dans le code du projet.
 - Contrôlé par lecture : les appels du frontend correspondent aux routes et aux schémas du backend (types `AuthStatus`, `AuthUser` et `SystemInfo` alignés, longueur minimale du mot de passe 12 des deux côtés). L'étape frontend du Dockerfile correspond à `src/frontend` (`package-lock.json`, `npm ci`, `npm run build` → `dist`). **Une exception : la déconnexion** (voir HANDOVER, problèmes connus).
 - **Non vérifié** : build et exécution de l'image Docker (pas de Docker en local) et exécution de la CI GitHub (rien n'est poussé).
 
@@ -55,3 +57,4 @@ Phases 0 et 1 terminées. Phase 2 (socle applicatif) intégrée et vérifiée en
 - Loom : projet `ZeroLoot` avec claude-code, codex et opencode.
 - Serena n'est pas encore activé sur ZeroLoot.
 - Sandbox Codex : pas d'accès à PyPI et pas de droit de commit Git (constaté pendant la phase 2).
+- Scan de secrets de Loom (au commit) : il bloque les mots de passe écrits en dur dans les tests et parcourt l'historique. Les mots de passe de test sont générés à l'exécution (`secrets.token_urlsafe`).
