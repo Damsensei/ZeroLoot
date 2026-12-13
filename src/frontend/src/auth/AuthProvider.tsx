@@ -52,12 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState({ kind: 'authenticated', username: user.username });
   }, []);
 
+  // Un 401 signifie que la session est déjà close : on rejoint l'écran de connexion.
+  // Toute autre erreur est propagée et l'utilisateur reste connecté, car la session
+  // serveur est peut-être toujours active (pas de fausse déconnexion silencieuse).
   const logout = useCallback(async () => {
     try {
       await api.logout();
-    } finally {
-      setState({ kind: 'login' });
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
     }
+    setState({ kind: 'login' });
   }, []);
 
   const value = useMemo<AuthContextValue>(

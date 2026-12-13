@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
+import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { ThemeToggle } from '../theme/ThemeToggle';
 
@@ -12,6 +14,20 @@ const NAV_ITEMS = [
 export function AppShell() {
   const { state, logout } = useAuth();
   const username = state.kind === 'authenticated' ? state.username : null;
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogout() {
+    setLogoutError(null);
+    setLoggingOut(true);
+    try {
+      await logout();
+    } catch (error) {
+      const detail = error instanceof ApiError ? error.message : 'Erreur inattendue.';
+      setLogoutError(`Déconnexion impossible, vous êtes toujours connecté : ${detail}`);
+      setLoggingOut(false);
+    }
+  }
 
   return (
     <div className="shell">
@@ -34,12 +50,17 @@ export function AppShell() {
               {username}
             </span>
           )}
-          <button type="button" className="button" onClick={() => void logout()}>
+          <button type="button" className="button" disabled={loggingOut} onClick={() => void handleLogout()}>
             Se déconnecter
           </button>
         </div>
       </header>
       <main id="main" className="content" tabIndex={-1}>
+        {logoutError && (
+          <p role="alert" className="alert alert-error">
+            {logoutError}
+          </p>
+        )}
         <Outlet />
       </main>
     </div>

@@ -65,7 +65,50 @@ describe('AuthGate', () => {
     renderApp();
     await userEvent.click(await screen.findByRole('button', { name: 'Se déconnecter' }));
     expect(await screen.findByRole('button', { name: 'Se connecter' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/logout', expect.objectContaining({ method: 'POST' }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: '{}',
+      }),
+    );
+  });
+
+  it('stays logged in and shows an error when logout fails', async () => {
+    mockFetch({
+      [STATUS]: { status: 200, body: STATUS_AUTHENTICATED },
+      'POST /api/v1/auth/logout': { status: 415, body: { detail: 'JSON requis' } },
+    });
+    renderApp();
+    await userEvent.click(await screen.findByRole('button', { name: 'Se déconnecter' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Déconnexion impossible');
+    expect(screen.getByRole('alert')).toHaveTextContent('JSON requis');
+    expect(screen.getByRole('navigation', { name: 'Navigation principale' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Se connecter' })).not.toBeInTheDocument();
+  });
+
+  it('stays logged in when the server is unreachable on logout', async () => {
+    mockFetch({
+      [STATUS]: { status: 200, body: STATUS_AUTHENTICATED },
+      'POST /api/v1/auth/logout': new TypeError('Failed to fetch'),
+    });
+    renderApp();
+    await userEvent.click(await screen.findByRole('button', { name: 'Se déconnecter' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Serveur injoignable');
+    expect(screen.getByRole('navigation', { name: 'Navigation principale' })).toBeInTheDocument();
+  });
+
+  it('goes to the login screen when logout answers 401 (already logged out)', async () => {
+    mockFetch({
+      [STATUS]: { status: 200, body: STATUS_AUTHENTICATED },
+      'POST /api/v1/auth/logout': { status: 401, body: { detail: 'Session requise' } },
+    });
+    renderApp();
+    await userEvent.click(await screen.findByRole('button', { name: 'Se déconnecter' }));
+    expect(await screen.findByRole('button', { name: 'Se connecter' })).toBeInTheDocument();
+    expect(screen.queryByText(/session a expiré/)).not.toBeInTheDocument();
   });
 });
 

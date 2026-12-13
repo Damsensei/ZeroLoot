@@ -26,8 +26,13 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): () 
   };
 }
 
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/** Methods that change server state: they always carry a JSON body (backend CSRF hardening). */
+const MUTATING_METHODS: ReadonlySet<HttpMethod> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: HttpMethod;
   body?: unknown;
   /** When false, a 401 does not trigger the global unauthorized handler. */
   notifyUnauthorized?: boolean;
@@ -72,9 +77,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const { method = 'GET', body, notifyUnauthorized = true } = options;
   const headers: Record<string, string> = { Accept: 'application/json' };
   const init: RequestInit = { method, credentials: 'same-origin', headers };
-  if (body !== undefined) {
+  // Le backend exige Content-Type: application/json sur les requêtes mutantes
+  // (sinon 415) : on envoie toujours un corps JSON, `{}` à défaut.
+  if (MUTATING_METHODS.has(method)) {
     headers['Content-Type'] = 'application/json';
-    init.body = JSON.stringify(body);
+    init.body = JSON.stringify(body ?? {});
+  } else if (body !== undefined) {
+    throw new Error(`A ${method} request cannot carry a body.`);
   }
 
   let response: Response;
@@ -102,6 +111,6 @@ export const api = {
     request<AuthUser>('/api/v1/auth/setup', { method: 'POST', body: credentials, notifyUnauthorized: false }),
   login: (credentials: Credentials) =>
     request<AuthUser>('/api/v1/auth/login', { method: 'POST', body: credentials, notifyUnauthorized: false }),
-  logout: () => request<void>('/api/v1/auth/logout', { method: 'POST', notifyUnauthorized: false }),
+  logout: () => request<void>('/api/v1/auth/logout', { method: 'POST', body: {}, notifyUnauthorized: false }),
   systemInfo: () => request<SystemInfo>('/api/v1/system/info'),
 };
