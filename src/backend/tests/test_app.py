@@ -1,12 +1,14 @@
 import base64
 import hashlib
+import json
 import secrets
 
 import pytest
+from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 
-from zeroloot.auth import COOKIE
+from zeroloot.auth import COOKIE, hasher
 from zeroloot.main import app
 
 AUTH = "/api/v1/auth/"
@@ -97,9 +99,60 @@ def test_auth(client, credentials):
     assert client.get(INFO).status_code == 401
 
 
+def test_login_rehash(client, credentials):
+    weak = PasswordHasher(time_cost=1, memory_cost=8192, parallelism=1)
+    with app.state.db.begin() as conn:
+        conn.execute(
+            text("INSERT INTO users (username, password_hash) VALUES (:n, :h)"),
+            {"n": credentials["username"], "h": weak.hash(credentials["password"])},
+        )
+    query = text("SELECT password_hash FROM users")
+    with app.state.db.connect() as conn:
+        before = conn.scalar(query)
+    assert hasher.check_needs_rehash(before)
+    assert client.post(AUTH + "login", json=credentials).status_code == 200
+    with app.state.db.connect() as conn:
+        after = conn.scalar(query)
+    assert after != before
+    assert not hasher.check_needs_rehash(after)
+    client.cookies.clear()
+    assert client.post(AUTH + "login", json=credentials).status_code == 200
+    assert client.get(INFO).status_code == 200
+
+
 @pytest.mark.parametrize("route", ["login", "setup", "logout"])
 def test_json_required(client, route):
-    assert client.post(AUTH + route, content="{}").status_code == 415
+    result = client.post(AUTH + route, content="{}")
+    assert result.status_code == 415
+    assert result.headers["cache-control"] == "no-store"
+
+
+def test_login_text_plain(client, credentials):
+    result = client.post(
+        AUTH + "login",
+        content=json.dumps(credentials),
+        headers={"Content-Type": "text/plain"},
+    )
+    assert result.status_code == 415
+    assert result.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("media", "accepted"),
+    [
+        ("application/json; charset=utf-8", True),
+        ("application/jsonx", False),
+        ("text/plain", False),
+    ],
+)
+def test_json_media_type(client, credentials, media, accepted):
+    result = client.post(
+        AUTH + "setup",
+        content=json.dumps(credentials),
+        headers={"Content-Type": media},
+    )
+    assert result.status_code == (200 if accepted else 415)
+    assert result.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize("size", [None, 31, 32, 33, 0])
