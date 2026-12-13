@@ -92,16 +92,30 @@ def setup(body: Setup, request: Request, response: Response):
 
 @router.post("/login")
 def login(body: Credentials, request: Request, response: Response):
+    from zeroloot.ratelimit import limiter
+
+    ip = request.client.host if request.client else "unknown"
     with request.app.state.db.begin() as conn:
         user = conn.execute(
             text("SELECT id, password_hash FROM users WHERE username = :name"),
             {"name": body.username},
         ).first()
-        try:
-            hasher.verify(user.password_hash if user else dummy_hash, body.password)
-        except VerificationError:
-            raise HTTPException(401, "Identifiants invalides") from None
-        if not user:
+
+        def verify():
+            try:
+                hasher.verify(user.password_hash if user else dummy_hash, body.password)
+            except VerificationError:
+                return False
+            return user is not None
+
+        delay = limiter.check(ip, body.username, verify)
+        if delay:
+            raise HTTPException(
+                429,
+                "Trop de tentatives, réessayez plus tard",
+                headers={"Retry-After": str(delay)},
+            )
+        if delay == 0:
             raise HTTPException(401, "Identifiants invalides")
         if hasher.check_needs_rehash(user.password_hash):
             # Paramètres Argon2 renforcés : on remplace le hash dans la même transaction.
