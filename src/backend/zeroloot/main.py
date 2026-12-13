@@ -11,21 +11,42 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .auth import current_user, router
 from .config import Settings
+from .connectors import all_connectors
 from .db import database
+from .routers import offers, platforms, scans
+from .scheduler import Scanner
+from .store import sync_platforms, utcnow
+
+JSON_ONLY = {
+    "/api/v1/auth/setup",
+    "/api/v1/auth/login",
+    "/api/v1/auth/logout",
+    "/api/v1/scans",
+}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.settings = Settings()
     app.state.db = database(app.state.settings.data)
+    # Horloge et connecteurs remplaçables dans les tests.
+    app.state.clock = utcnow
+    app.state.connectors = all_connectors()
+    with app.state.db.begin() as conn:
+        sync_platforms(conn, app.state.connectors)
+    app.state.scanner = Scanner(app.state)
     try:
+        await app.state.scanner.startup()
         yield
     finally:
+        await app.state.scanner.shutdown()
         app.state.db.dispose()
 
 
 app = FastAPI(title="ZeroLoot", version="0.1.0", lifespan=lifespan)
 app.include_router(router)
+for module in (offers, platforms, scans):
+    app.include_router(module.router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -36,11 +57,7 @@ async def invalid_request(request, error):
 
 @app.middleware("http")
 async def require_json(request: Request, call_next):
-    if request.method == "POST" and request.url.path.rstrip("/") in {
-        "/api/v1/auth/setup",
-        "/api/v1/auth/login",
-        "/api/v1/auth/logout",
-    }:
+    if request.method == "POST" and request.url.path.rstrip("/") in JSON_ONLY:
         media = request.headers.get("content-type", "").partition(";")[0]
         if media.strip().lower() != "application/json":
             response = JSONResponse({"detail": "JSON requis"}, status_code=415)
