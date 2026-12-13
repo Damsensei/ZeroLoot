@@ -1,6 +1,6 @@
 # État actuel — 13/12/2026 (intégration de la phase 2)
 
-Phases 0 et 1 terminées. Phase 2 (socle applicatif) intégrée et vérifiée en local, avec un défaut connu (déconnexion, voir plus bas). Le déploiement est géré dans DMS-PROD (D005).
+Phases 0 et 1 terminées. Phase 2 (socle applicatif) intégrée et vérifiée en local. Le défaut de déconnexion (415) est corrigé (t8). Le déploiement est géré dans DMS-PROD (D005).
 
 ## Stack (D004)
 - Backend `src/backend/` : Python 3.12, FastAPI, SQLAlchemy (SQL textuel), Alembic, SQLite en WAL, argon2-cffi, uvicorn. Projet uv (`pyproject.toml`, `uv.lock`), ruff, pytest.
@@ -45,10 +45,13 @@ Phases 0 et 1 terminées. Phase 2 (socle applicatif) intégrée et vérifiée en
   - `system/info` avec cookie → 200 (WAL, révision 0001, `Cache-Control: no-store`).
   - Déconnexion telle que l'envoie le frontend (POST sans corps ni `Content-Type`) → **415**, session toujours active. Déconnexion avec `{}` en JSON → 204, puis `authenticated: false` ; connexion → 200.
   - Mot de passe généré à l'exécution, jamais écrit.
+- **Correctif de la déconnexion (t8, 13/12/2026)** : `src/frontend/src/api/client.ts` envoie toujours `Content-Type: application/json` et un corps JSON (`{}` par défaut) sur POST/PUT/PATCH/DELETE ; `api.logout` envoie `{}`. `AuthProvider` : un 401 mène à l'écran de connexion, toute autre erreur est affichée (`AppShell`) et l'utilisateur reste connecté. Backend inchangé.
+  - Frontend : lint OK, typecheck OK, Vitest 35 tests passés (4 fichiers), build OK.
+  - Bout en bout (uvicorn local, données en dossier temporaire système supprimé ensuite) : ancienne requête → 415 ; requête du nouveau client → 204 avec cookie effacé ; `system/info` avec l'ancien cookie → 401.
 - gitleaks 8.30.1 :
   - `gitleaks git --no-banner` (historique, 8 commits) : aucune fuite.
   - `gitleaks dir . --no-banner` : 2 alertes `generic-api-key`, toutes deux dans `src/backend/.venv/` (code de SQLAlchemy : `orm/mapped_collection.py`, `orm/unitofwork.py`). Faux positifs hors dépôt (`.venv` ignoré par Git). Aucune alerte dans le code du projet.
-- Contrôlé par lecture : les appels du frontend correspondent aux routes et aux schémas du backend (types `AuthStatus`, `AuthUser` et `SystemInfo` alignés, longueur minimale du mot de passe 12 des deux côtés). L'étape frontend du Dockerfile correspond à `src/frontend` (`package-lock.json`, `npm ci`, `npm run build` → `dist`). **Une exception : la déconnexion** (voir HANDOVER, problèmes connus).
+- Contrôlé par lecture : les appels du frontend correspondent aux routes et aux schémas du backend (types `AuthStatus`, `AuthUser` et `SystemInfo` alignés, longueur minimale du mot de passe 12 des deux côtés). L'étape frontend du Dockerfile correspond à `src/frontend` (`package-lock.json`, `npm ci`, `npm run build` → `dist`). La seule exception, la déconnexion, est corrigée depuis t8.
 - **Non vérifié** : build et exécution de l'image Docker (pas de Docker en local) et exécution de la CI GitHub (rien n'est poussé).
 
 ## Outils et environnement
