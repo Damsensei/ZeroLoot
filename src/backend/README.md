@@ -1,8 +1,9 @@
 # Backend ZeroLoot
 
-Depuis `src/backend`, utiliser uv et Python 3.12. Si `uv.lock` est absent,
-le générer avec `uv lock` sur une machine ayant accès à PyPI et l'ajouter
-au dépôt avant tout push. Docker et la CI exigent ce fichier.
+Depuis `src/backend`, utiliser uv (0.13.15, version épinglée dans le
+Dockerfile et la CI) et Python 3.12. `uv.lock` est versionné : après toute
+modification des dépendances, relancer `uv lock` et le committer. Docker et la
+CI utilisent `--frozen`.
 
 Pour démarrer en local, exécuter les commandes suivantes.
 
