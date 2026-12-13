@@ -43,6 +43,18 @@ def test_health(client):
         "offers",
         "users",
         "ui_sessions",
+        "scan_runs",
+    }
+    columns = {c["name"] for c in inspect(app.state.db).get_columns("scan_runs")}
+    assert columns == {
+        "id",
+        "connector",
+        "trigger",
+        "started_at",
+        "finished_at",
+        "status",
+        "offers_found",
+        "message",
     }
     with app.state.db.connect() as conn:
         assert conn.scalar(text("PRAGMA journal_mode")) == "wal"
@@ -75,7 +87,7 @@ def test_auth(client, credentials):
     assert info.status_code == 200
     assert info.json()["database"] == {
         "engine": "sqlite",
-        "revision": "0001",
+        "revision": "0002",
         "journal_mode": "wal",
     }
     assert not info.json()["master_key_configured"]
