@@ -6,6 +6,7 @@ from urllib.parse import urljoin
 from .base import Connector, ConnectorError, DiscoveredOffer, utc_date
 
 URL = "https://www.gog.com/"
+BANNER = {"giveaway-banner", "giveaway"}
 VOID = {
     "area",
     "base",
@@ -40,11 +41,10 @@ class BannerParser(HTMLParser):
         self.page = True
         a = {key: value or "" for key, value in attrs}
         if not self.stack:
-            if self.found or "giveaway-banner" not in (
-                tag,
-                a.get("id"),
-                *a.get("class", "").split(),
-            ):
+            # « giveaway-banner » (ancienne page, LootScraper) ou bloc BEM
+            # « giveaway » (styles .giveaway__image de la page actuelle).
+            markers = {tag, a.get("id"), *a.get("class", "").split()}
+            if self.found or not markers & BANNER:
                 return
             self.found = True
         if tag not in VOID:

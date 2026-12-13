@@ -51,11 +51,10 @@ class SteamConnector(Connector):
                 continue
             data = result.get("data") or {}
             price = data.get("price_overview") or {}
-            if (
-                price.get("discount_percent") == 100
-                and price.get("final") == 0
-                and price.get("initial", 0) > 0
-            ):
+            # Steam renvoie parfois final == initial avec discount_percent 100 et
+            # final_formatted "Free" (constaté le 14/12/2026) : seule la remise
+            # de 100 % sur un produit payant fait foi.
+            if price.get("discount_percent") == 100 and price.get("initial", 0) > 0:
                 offers.append(
                     DiscoveredOffer(
                         self.slug,

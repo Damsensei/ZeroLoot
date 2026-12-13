@@ -158,3 +158,68 @@ def test_epic_rejects_invalid_slugs(value):
 
 def test_epic_slug_cleanup():
     assert epic.clean_slug("/my-game/home") == "my-game"
+
+
+def test_steam_free_dlc_with_final_equal_initial():
+    # Réponses réelles de Steam (14/12/2026) : remise de 100 %, « Free »
+    # affiché, mais final reste égal au prix initial.
+    search = {
+        "items": [
+            {
+                "name": "Edge of Memories - Legacy Costume Pack",
+                "logo": "https://shared.akamai.steamstatic.com/store_item_assets"
+                "/steam/apps/3896600/x/capsule_sm_120.jpg",
+            }
+        ]
+    }
+    details = {
+        "3896600": {
+            "success": True,
+            "data": {
+                "price_overview": {
+                    "currency": "EUR",
+                    "initial": 299,
+                    "final": 299,
+                    "discount_percent": 100,
+                    "final_formatted": "Free",
+                }
+            },
+        }
+    }
+
+    def fetch(url):
+        if url.startswith(steam.SEARCH):
+            return json.dumps(search if url.endswith("=21") else {"items": []}).encode()
+        return json.dumps(details).encode()
+
+    (offer,) = steam.SteamConnector(fetch, Mock()).discover()
+    assert offer.external_id == "3896600" and offer.kind == "dlc"
+
+
+def test_steam_partial_discount_is_not_free():
+    def fetch(url):
+        if url.startswith(steam.SEARCH):
+            return json.dumps({"items": [{"id": 7, "name": "Promo"}]}).encode()
+        price = {"initial": 1000, "final": 200, "discount_percent": 80}
+        return json.dumps(
+            {"7": {"success": True, "data": {"price_overview": price}}}
+        ).encode()
+
+    assert steam.SteamConnector(fetch, Mock()).discover() == []
+
+
+def test_gog_bem_giveaway_block():
+    html = (
+        b'<section class="giveaway"><a class="giveaway__link" '
+        b'href="/fr/game/cool_game"><span class="giveaway__title">Cool Game</span>'
+        b'<div class="giveaway__image"><img src="https://images.gog-statics.com/c.jpg">'
+        b"</div></a></section>"
+    )
+    (offer,) = gog.GogConnector(lambda url: html, Mock()).discover()
+    assert offer.external_id == "cool_game" and offer.title == "Cool Game"
+
+
+def test_gog_styles_alone_are_not_a_giveaway():
+    # La page actuelle embarque les styles .giveaway__image même sans cadeau.
+    html = b"<html><style>.giveaway__image img{top:0}</style><body></body></html>"
+    assert gog.GogConnector(lambda url: html, Mock()).discover() == []
