@@ -1,3 +1,7 @@
+# Même image Python pour la construction et l'exécution : le venv pointe vers
+# /usr/local/bin/python3.12 et doit le retrouver à l'identique.
+ARG PYTHON_IMAGE=python:3.12-slim
+
 FROM node:22-alpine AS frontend
 WORKDIR /src/frontend
 COPY src/frontend/package.json src/frontend/package-lock.json ./
@@ -5,13 +9,20 @@ RUN npm ci
 COPY src/frontend/ ./
 RUN npm run build
 
-FROM python:3.12-slim AS backend
+FROM ${PYTHON_IMAGE} AS backend
 COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
+# Python système uniquement (pas de Python géré par uv hors du venv copié),
+# bytecode précompilé car la racine est en lecture seule à l'exécution.
+ENV UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 WORKDIR /app
 COPY src/backend/pyproject.toml src/backend/uv.lock ./
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --no-install-project
+COPY src/backend/zeroloot /app/zeroloot
+RUN /app/.venv/bin/python -m compileall -q /app/zeroloot
 
-FROM python:3.12-slim
+FROM ${PYTHON_IMAGE}
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" \
     ZEROLOOT_DATA_DIR=/data \
@@ -22,7 +33,7 @@ RUN groupadd --gid 10001 zeroloot \
     && useradd --uid 10001 --gid 10001 --no-create-home zeroloot \
     && install -d -o 10001 -g 10001 /data
 COPY --from=backend /app/.venv /app/.venv
-COPY src/backend/zeroloot /app/zeroloot
+COPY --from=backend /app/zeroloot /app/zeroloot
 COPY --from=frontend /src/frontend/dist /app/static
 VOLUME ["/data"]
 EXPOSE 8000
