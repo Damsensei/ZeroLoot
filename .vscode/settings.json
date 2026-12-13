@@ -1,0 +1,21 @@
+{
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/.venv": true,
+    "**/dist": true,
+    "**/build": true,
+    "**/coverage": true,
+    "research/**": true,
+    "data/**": true,
+    ".loom/**": true,
+    ".serena/**": true
+  },
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/.venv/**": true,
+    "research/**": true,
+    "data/**": true,
+    ".loom/**": true
+  },
+  "files.eol": "\n"
+}

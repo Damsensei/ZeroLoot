@@ -1,0 +1,42 @@
+# Dépendances et builds
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+dist/
+build/
+coverage/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+playwright-report/
+test-results/
+
+# Données et secrets locaux
+data/
+config/
+secrets/
+*.db
+*.sqlite
+*.sqlite3
+*.key
+*.pem
+.env
+.env.*
+!.env.example
+cookies*.json
+sessions/
+
+# Recherche (dépôts tiers clonés, non fiables)
+research/
+
+# Outils IA (état local)
+.loom/
+.serena/cache/
+.claude/settings.local.json
+
+# Divers
+*.log
+.DS_Store
+Thumbs.db
