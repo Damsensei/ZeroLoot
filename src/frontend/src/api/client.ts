@@ -1,0 +1,116 @@
+import type { AuthStatus, AuthUser, Credentials, SystemInfo } from './types';
+
+/** Error raised for any non-2xx response or network failure (status 0). */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+/**
+ * Registers the callback invoked when an authenticated call returns 401
+ * (session expired or missing). Returns an unsubscribe function.
+ */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): () => void {
+  unauthorizedHandler = handler;
+  return () => {
+    if (unauthorizedHandler === handler) unauthorizedHandler = null;
+  };
+}
+
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/** Methods that change server state: they always carry a JSON body (backend CSRF hardening). */
+const MUTATING_METHODS: ReadonlySet<HttpMethod> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+interface RequestOptions {
+  method?: HttpMethod;
+  body?: unknown;
+  /** When false, a 401 does not trigger the global unauthorized handler. */
+  notifyUnauthorized?: boolean;
+}
+
+const DEFAULT_MESSAGES: Record<number, string> = {
+  401: 'Authentification requise.',
+  403: 'Accès refusé.',
+  404: 'Ressource introuvable.',
+  409: 'Conflit avec l’état actuel du serveur.',
+  422: 'Données invalides.',
+  429: 'Trop de requêtes, réessayez plus tard.',
+};
+
+function messageFromBody(body: unknown): string | null {
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+    if (Array.isArray(detail)) {
+      const parts = detail
+        .map((item: unknown) =>
+          item && typeof item === 'object' && 'msg' in item ? String((item as { msg: unknown }).msg) : null,
+        )
+        .filter((msg): msg is string => Boolean(msg));
+      if (parts.length) return parts.join(' ');
+    }
+  }
+  return null;
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, notifyUnauthorized = true } = options;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const init: RequestInit = { method, credentials: 'same-origin', headers };
+  // Le backend exige Content-Type: application/json sur les requêtes mutantes
+  // (sinon 415) : on envoie toujours un corps JSON, `{}` à défaut.
+  if (MUTATING_METHODS.has(method)) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body ?? {});
+  } else if (body !== undefined) {
+    throw new Error(`A ${method} request cannot carry a body.`);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch {
+    throw new ApiError(0, 'Serveur injoignable. Vérifiez que ZeroLoot est démarré.');
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  const data = await readJson(response);
+  if (!response.ok) {
+    if (response.status === 401 && notifyUnauthorized) unauthorizedHandler?.();
+    const message =
+      messageFromBody(data) ?? DEFAULT_MESSAGES[response.status] ?? `Erreur serveur (HTTP ${response.status}).`;
+    throw new ApiError(response.status, message);
+  }
+  return data as T;
+}
+
+export const api = {
+  authStatus: () => request<AuthStatus>('/api/v1/auth/status', { notifyUnauthorized: false }),
+  setup: (credentials: Credentials) =>
+    request<AuthUser>('/api/v1/auth/setup', { method: 'POST', body: credentials, notifyUnauthorized: false }),
+  login: (credentials: Credentials) =>
+    request<AuthUser>('/api/v1/auth/login', { method: 'POST', body: credentials, notifyUnauthorized: false }),
+  logout: () => request<void>('/api/v1/auth/logout', { method: 'POST', body: {}, notifyUnauthorized: false }),
+  systemInfo: () => request<SystemInfo>('/api/v1/system/info'),
+};

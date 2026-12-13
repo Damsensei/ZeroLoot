@@ -1,0 +1,26 @@
+[project]
+name = "zeroloot"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.34",
+  "sqlalchemy>=2,<3",
+  "alembic>=1.14",
+  "argon2-cffi>=23",
+  "pydantic>=2",
+  "pydantic-settings>=2.6",
+]
+
+[dependency-groups]
+dev = ["httpx2>=2", "pytest>=8", "ruff>=0.11"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+extend-exclude = ["pytest-cache-files-*"]
+
+[tool.ruff.lint]
+extend-select = ["I"]
