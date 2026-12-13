@@ -1,0 +1,180 @@
+{
+  "data": {
+    "Catalog": {
+      "searchStore": {
+        "elements": [
+          {
+            "title": "Cloud Vale",
+            "id": "offer0",
+            "offerType": "BASE_GAME",
+            "productSlug": "cloud-vale/home",
+            "catalogNs": null,
+            "offerMappings": [],
+            "keyImages": [
+              {
+                "type": "OfferImageWide",
+                "url": "https://cdn1.epicgames.com/offer/0.jpg"
+              }
+            ],
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-10T16:00:00Z",
+                      "endDate": "2026-12-17T17:00:00+01:00",
+                      "discountSetting": {
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "title": "Tomorrow",
+            "id": "offer1",
+            "offerType": "BASE_GAME",
+            "productSlug": null,
+            "catalogNs": {
+              "mappings": [
+                {
+                  "pageSlug": "tomorrow"
+                }
+              ]
+            },
+            "offerMappings": [],
+            "keyImages": [
+              {
+                "type": "Thumbnail",
+                "url": "https://cdn1.epicgames.com/offer/1.jpg"
+              }
+            ],
+            "promotions": {
+              "upcomingPromotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2030-12-10T16:00:00Z",
+                      "endDate": "2030-12-17T16:00:00Z",
+                      "discountSetting": {
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "title": "Half",
+            "id": "offer2",
+            "offerType": "BASE_GAME",
+            "productSlug": null,
+            "catalogNs": null,
+            "offerMappings": [],
+            "keyImages": [
+              {
+                "type": "Thumbnail",
+                "url": "https://cdn1.epicgames.com/offer/2.jpg"
+              }
+            ],
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-10T16:00:00Z",
+                      "endDate": "2026-12-17T17:00:00+01:00",
+                      "discountSetting": {
+                        "discountPercentage": 50
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "title": "Cloud Vale Soundtrack",
+            "id": "offer3",
+            "offerType": "ADD_ON",
+            "productSlug": null,
+            "catalogNs": null,
+            "offerMappings": [
+              {
+                "pageSlug": "soundtrack"
+              }
+            ],
+            "keyImages": [
+              {
+                "type": "Thumbnail",
+                "url": "https://cdn1.epicgames.com/offer/3.jpg"
+              }
+            ],
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-10T16:00:00Z",
+                      "endDate": "2026-12-17T17:00:00+01:00",
+                      "discountSetting": {
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "title": "No Map",
+            "id": "offer4",
+            "offerType": "BASE_GAME",
+            "productSlug": null,
+            "catalogNs": null,
+            "offerMappings": [],
+            "keyImages": [
+              {
+                "type": "Thumbnail",
+                "url": "https://cdn1.epicgames.com/offer/4.jpg"
+              }
+            ],
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-10T16:00:00Z",
+                      "endDate": "2026-12-17T17:00:00+01:00",
+                      "discountSetting": {
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "title": "Always Free",
+            "id": "offer5",
+            "offerType": "BASE_GAME",
+            "productSlug": null,
+            "catalogNs": null,
+            "offerMappings": [],
+            "keyImages": [
+              {
+                "type": "Thumbnail",
+                "url": "https://cdn1.epicgames.com/offer/5.jpg"
+              }
+            ],
+            "promotions": null
+          }
+        ]
+      }
+    }
+  }
+}

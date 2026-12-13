@@ -1,0 +1,13 @@
+{
+  "105": {
+    "success": true,
+    "data": {
+      "price_overview": {
+        "initial": 1000,
+        "final": 0,
+        "discount_percent": 100,
+        "currency": "EUR"
+      }
+    }
+  }
+}
