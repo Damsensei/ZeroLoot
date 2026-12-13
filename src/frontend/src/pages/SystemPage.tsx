@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '../api/client';
 import type { SystemInfo } from '../api/types';
+import { ScansSection } from './ScansSection';
 
 type LoadState =
   | { kind: 'loading' }
@@ -57,6 +58,7 @@ export function SystemPage() {
         </div>
       )}
       {state.kind === 'ready' && <SystemInfoView info={state.info} />}
+      <ScansSection />
     </section>
   );
 }

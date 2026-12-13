@@ -26,6 +26,12 @@ la déconnexion avec un objet vide. Les sessions expirent après sept jours.
 | ZEROLOOT_MASTER_KEY_FILE | Facultatif, fichier contenant 32 octets encodés en base64. Un fichier absent, illisible ou invalide donne `master_key_configured=false`. Aucun chiffrement à cette phase. |
 | ZEROLOOT_COOKIE_SECURE | `false` par défaut. Activer avec `true` sous HTTPS. |
 | ZEROLOOT_LOG_LEVEL | Niveau des journaux applicatifs et serveur, par défaut `INFO`. |
+| ZEROLOOT_SCAN_INTERVAL_HOURS | Intervalle des scans de découverte en heures, `6` par défaut. `0` désactive le planificateur (scan manuel par `POST /api/v1/scans` seulement) ; sinon entre 0,25 et 8760. Une valeur invalide empêche le démarrage. Sauf à `0`, un scan des stores réels part au démarrage si le dernier date de plus d'un intervalle. |
+
+Pour travailler en local sans contacter Epic, Steam ni GOG :
+`ZEROLOOT_SCAN_INTERVAL_HOURS=0 uv run uvicorn zeroloot.main:app --reload`.
+Le smoke test hors ligne de la phase 3 se lance depuis la racine du dépôt :
+`uv run --project src/backend python scripts/smoke_phase3.py`.
 
 ## Vérifications
 

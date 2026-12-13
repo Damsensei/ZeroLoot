@@ -1,0 +1,139 @@
+import json
+import urllib.request
+from datetime import UTC, datetime
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import Mock
+from urllib.error import HTTPError
+
+import pytest
+
+from zeroloot.connectors import (
+    ConnectorDegraded,
+    ConnectorError,
+    all_connectors,
+    epic,
+    gog,
+    steam,
+)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("Accès réseau interdit")
+
+    monkeypatch.setattr(urllib.request, "urlopen", forbidden)
+
+
+def fixtures(paths):
+    return lambda url: (FIXTURES / paths[url]).read_bytes()
+
+
+def test_registry():
+    connectors = all_connectors()
+    assert [(c.slug, c.name) for c in connectors] == [
+        ("epic", "Epic Games Store"),
+        ("steam", "Steam"),
+        ("gog", "GOG"),
+    ]
+    for c, fresh in zip(connectors, all_connectors(), strict=True):
+        assert c is not fresh
+        assert c.capabilities == {"discover_public"}
+
+
+def test_epic():
+    fetch = fixtures({epic.URL: "epic/promotions.json"})
+    game, future, dlc, missing = epic.EpicConnector(fetch, Mock()).discover()
+    assert game.title == "Cloud Vale"
+    assert game.url.endswith("/p/cloud-vale")
+    assert game.image_url.endswith("/0.jpg")
+    assert game.ends_at == datetime(2026, 12, 17, 16, tzinfo=UTC)
+    assert future.starts_at == datetime(2030, 12, 10, 16, tzinfo=UTC)
+    assert future.url.endswith("/p/tomorrow")
+    assert dlc.kind == "dlc" and dlc.url.endswith("/p/soundtrack")
+    assert missing.url.endswith("/browse?q=No%20Map")
+
+
+def test_steam():
+    sleep = Mock()
+    fetch = fixtures(
+        {
+            steam.SEARCH + "&category1=998": "steam/games.json",
+            steam.SEARCH + "&category1=21": "steam/dlc.json",
+            **{steam.DETAILS.format(i): f"steam/{i}.json" for i in range(101, 106)},
+        }
+    )
+    game, dlc = steam.SteamConnector(fetch, sleep).discover()
+    assert game.external_id == "101" and game.ends_at is None
+    assert game.url == "https://store.steampowered.com/app/101/"
+    assert dlc.kind == "dlc" and dlc.external_id == "105"
+    assert sleep.call_count == 4
+
+
+def test_steam_limit():
+    details = []
+    pauses = []
+
+    def fetch(url):
+        if url.startswith(steam.SEARCH):
+            return json.dumps(
+                {"items": [{"id": i, "name": "Game"} for i in range(1, 40)]}
+            ).encode()
+        details.append(url)
+        return json.dumps({str(len(details)): {"success": False}}).encode()
+
+    assert steam.SteamConnector(fetch, pauses.append).discover() == []
+    assert len(details) == 25 and pauses == [1.5] * 24
+
+
+def test_gog():
+    fetch = fixtures({gog.URL: "gog/home.html"})
+    (offer,) = gog.GogConnector(fetch, Mock()).discover()
+    assert offer.title == "Water World" and offer.external_id == "water_world"
+    assert offer.url == "https://www.gog.com/en/game/water_world"
+    assert offer.image_url == "https://images.gog-statics.com/water.jpg"
+    assert offer.ends_at == datetime(2026, 12, 17, 16, tzinfo=UTC)
+    empty = fixtures({gog.URL: "gog/empty.html"})
+    assert gog.GogConnector(empty, Mock()).discover() == []
+
+
+def test_no_counter():
+    def fetch(url):
+        return b'<giveaway-banner><a href="/game/free">Free</a></giveaway-banner>'
+
+    assert gog.GogConnector(fetch, Mock()).discover()[0].ends_at is None
+
+
+@pytest.mark.parametrize("code", [403, 429, 503])
+def test_degraded(code):
+    sleep = Mock()
+    body = BytesIO((FIXTURES / "challenge.html").read_bytes() if code == 503 else b"")
+    fetch = Mock(side_effect=HTTPError(gog.URL, code, "", {}, body))
+    with pytest.raises(ConnectorDegraded):
+        gog.GogConnector(fetch, sleep).discover()
+    sleep.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "cls", [epic.EpicConnector, steam.SteamConnector, gog.GogConnector]
+)
+def test_invalid_and_challenge(cls):
+    with pytest.raises(ConnectorDegraded):
+        cls(lambda url: (FIXTURES / "challenge.html").read_bytes(), Mock()).discover()
+    with pytest.raises(ConnectorError) as error:
+        cls(lambda url: b"invalid", Mock()).discover()
+    assert type(error.value) is ConnectorError
+
+
+def test_default_request(monkeypatch):
+    open_url = Mock(side_effect=[TimeoutError(), BytesIO(b"<html></html>")])
+    monkeypatch.setattr(urllib.request, "urlopen", open_url)
+    sleep = Mock()
+    assert gog.GogConnector(sleep=sleep).discover() == []
+    sleep.assert_called_once_with(2.0)
+    (request,) = open_url.call_args.args
+    assert request.get_header("User-agent") == "ZeroLoot/0.1.0 (+self-hosted)"
+    assert open_url.call_args.kwargs["timeout"] == 15

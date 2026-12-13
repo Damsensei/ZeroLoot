@@ -1,0 +1,23 @@
+{
+  "items": [
+    {
+      "name": "Keep",
+      "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/101/capsule.jpg"
+    },
+    {
+      "name": "Free",
+      "id": 102,
+      "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/102/capsule.jpg"
+    },
+    {
+      "name": "Sale",
+      "id": 103,
+      "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/103/capsule.jpg"
+    },
+    {
+      "name": "Unavailable",
+      "id": 104,
+      "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/104/capsule.jpg"
+    }
+  ]
+}

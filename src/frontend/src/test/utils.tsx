@@ -5,15 +5,19 @@ import { App } from '../App';
 import type { AuthStatus } from '../api/types';
 
 export type MockReply = { status: number; body?: unknown } | Error;
-type Handler = MockReply | ((init: RequestInit | undefined) => MockReply | Promise<MockReply>);
+type Handler = MockReply | ((init: RequestInit | undefined, url: string) => MockReply | Promise<MockReply>);
 
-/** Stubs global fetch. Keys are "METHOD /path"; unknown routes answer 404. */
+/**
+ * Stubs global fetch. Keys are "METHOD /path" or "METHOD /path?query"; an exact match (query included) wins,
+ * otherwise the key without query string is used. Handlers receive the init and the full requested URL.
+ * Unknown routes answer 404.
+ */
 export function mockFetch(routes: Record<string, Handler>) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
-    const key = `${init?.method ?? 'GET'} ${url}`;
-    const handler = routes[key];
-    const reply = typeof handler === 'function' ? await handler(init) : (handler ?? { status: 404 });
+    const method = init?.method ?? 'GET';
+    const handler = routes[`${method} ${url}`] ?? routes[`${method} ${url.split('?')[0]}`];
+    const reply = typeof handler === 'function' ? await handler(init, url) : (handler ?? { status: 404 });
     if (reply instanceof Error) throw reply;
     const body = reply.status === 204 || reply.body === undefined ? null : JSON.stringify(reply.body);
     return new Response(body, { status: reply.status, headers: { 'Content-Type': 'application/json' } });

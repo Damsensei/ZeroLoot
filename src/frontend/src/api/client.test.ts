@@ -81,6 +81,57 @@ describe('api client', () => {
     }
   });
 
+  it('builds the offers URL from the filters, omitting empty ones', async () => {
+    const fetchMock = mockFetch({ 'GET /api/v1/offers': { status: 200, body: { items: [], total: 0 } } });
+    await api.getOffers();
+    await api.getOffers({ status: 'upcoming', platform: 'epic', kind: 'dlc', q: '  Jeu & co ' });
+    await api.getOffers({ status: 'all', platform: '', q: '   ' });
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls[0]).toBe('/api/v1/offers?sort=ends_at');
+    const full = new URL(urls[1], 'http://x');
+    expect(full.pathname).toBe('/api/v1/offers');
+    expect(Object.fromEntries(full.searchParams)).toEqual({
+      status: 'upcoming',
+      platform: 'epic',
+      kind: 'dlc',
+      q: 'Jeu & co',
+      sort: 'ends_at',
+    });
+    expect(urls[2]).toBe('/api/v1/offers?status=all&sort=ends_at');
+  });
+
+  it('calls the platforms and paginated scans endpoints with GET', async () => {
+    const fetchMock = mockFetch({
+      'GET /api/v1/platforms': { status: 200, body: { items: [] } },
+      'GET /api/v1/scans': { status: 200, body: { items: [], total: 0, limit: 5, offset: 10, running: false } },
+    });
+    await api.getPlatforms();
+    await api.getScans();
+    await api.getScans(5, 10);
+    expect(fetchMock.mock.calls.map(([url, init]) => `${init?.method} ${String(url)}`)).toEqual([
+      'GET /api/v1/platforms',
+      'GET /api/v1/scans?limit=20&offset=0',
+      'GET /api/v1/scans?limit=5&offset=10',
+    ]);
+  });
+
+  it('starts a scan with POST, a JSON content type and an empty object body', async () => {
+    const fetchMock = mockFetch({ 'POST /api/v1/scans': { status: 202, body: { status: 'started' } } });
+    await expect(api.startScan()).resolves.toEqual({ status: 'started' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/v1/scans');
+    expect(init).toMatchObject({
+      method: 'POST',
+      headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+      body: '{}',
+    });
+  });
+
+  it('surfaces a 409 when a scan is already running', async () => {
+    mockFetch({ 'POST /api/v1/scans': { status: 409, body: { detail: 'Scan déjà en cours' } } });
+    await expect(api.startScan()).rejects.toMatchObject({ status: 409, message: 'Scan déjà en cours' });
+  });
+
   it('sends no body nor content type on GET', async () => {
     const fetchMock = mockFetch({ 'GET /api/v1/x': { status: 200, body: {} } });
     await request('/api/v1/x');
