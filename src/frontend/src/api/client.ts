@@ -1,4 +1,14 @@
-import type { AuthStatus, AuthUser, Credentials, SystemInfo } from './types';
+import type {
+  AuthStatus,
+  AuthUser,
+  Credentials,
+  OfferFilters,
+  OfferList,
+  PlatformList,
+  ScanList,
+  ScanStarted,
+  SystemInfo,
+} from './types';
 
 /** Error raised for any non-2xx response or network failure (status 0). */
 export class ApiError extends Error {
@@ -113,4 +123,21 @@ export const api = {
     request<AuthUser>('/api/v1/auth/login', { method: 'POST', body: credentials, notifyUnauthorized: false }),
   logout: () => request<void>('/api/v1/auth/logout', { method: 'POST', body: {}, notifyUnauthorized: false }),
   systemInfo: () => request<SystemInfo>('/api/v1/system/info'),
+  getOffers: (filters: OfferFilters = {}) => request<OfferList>(`/api/v1/offers?${offersQuery(filters)}`),
+  getPlatforms: () => request<PlatformList>('/api/v1/platforms'),
+  getScans: (limit = 20, offset = 0) =>
+    request<ScanList>(`/api/v1/scans?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`),
+  startScan: () => request<ScanStarted>('/api/v1/scans', { method: 'POST', body: {} }),
 };
+
+/** Builds the offers query string; empty filters are omitted, results always sorted by end date. */
+export function offersQuery(filters: OfferFilters): string {
+  const params = new URLSearchParams();
+  if (filters.status) params.set('status', filters.status);
+  if (filters.platform) params.set('platform', filters.platform);
+  if (filters.kind) params.set('kind', filters.kind);
+  const q = filters.q?.trim();
+  if (q) params.set('q', q);
+  params.set('sort', 'ends_at');
+  return params.toString();
+}
