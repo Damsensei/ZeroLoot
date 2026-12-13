@@ -1,0 +1,129 @@
+import base64
+import hashlib
+import secrets
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect, text
+
+from zeroloot.auth import COOKIE
+from zeroloot.main import app
+
+AUTH = "/api/v1/auth/"
+INFO = "/api/v1/system/info"
+
+
+@pytest.fixture(autouse=True)
+def config(monkeypatch, tmp_path):
+    monkeypatch.setenv("ZEROLOOT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ZEROLOOT_STATIC_DIR", str(tmp_path / "static"))
+    monkeypatch.setenv("ZEROLOOT_COOKIE_SECURE", "false")
+    monkeypatch.delenv("ZEROLOOT_MASTER_KEY_FILE", raising=False)
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
+def credentials():
+    return {"username": "admin", "password": secrets.token_urlsafe(24)}
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/").status_code == 404
+    assert set(inspect(app.state.db).get_table_names()) >= {
+        "platforms",
+        "settings",
+        "offers",
+        "users",
+        "ui_sessions",
+    }
+    with app.state.db.connect() as conn:
+        assert conn.scalar(text("PRAGMA journal_mode")) == "wal"
+        assert conn.scalar(text("PRAGMA foreign_keys")) == 1
+
+
+def test_auth(client, credentials):
+    assert client.get(INFO).status_code == 401
+    assert client.get(AUTH + "status").json() == {
+        "setup_required": True,
+        "authenticated": False,
+        "username": None,
+    }
+    short = secrets.token_hex(4)
+    bad = client.post(AUTH + "setup", json={**credentials, "password": short})
+    assert bad.status_code == 422
+    assert short not in bad.text
+    result = client.post(AUTH + "setup", json=credentials)
+    assert result.status_code == 200
+    assert result.json() == {"username": "admin"}
+    header = result.headers["set-cookie"].lower()
+    assert all(v in header for v in ("httponly", "samesite=strict", "path=/"))
+    assert client.post(AUTH + "setup", json=credentials).status_code == 409
+    assert client.get(AUTH + "status").json() == {
+        "setup_required": False,
+        "authenticated": True,
+        "username": "admin",
+    }
+    info = client.get(INFO)
+    assert info.status_code == 200
+    assert info.json()["database"] == {
+        "engine": "sqlite",
+        "revision": "0001",
+        "journal_mode": "wal",
+    }
+    assert not info.json()["master_key_configured"]
+    token = client.cookies[COOKIE]
+    with app.state.db.connect() as conn:
+        stored = conn.scalar(text("SELECT token_hash FROM ui_sessions"))
+        assert stored == hashlib.sha256(token.encode()).hexdigest()
+    assert client.post(AUTH + "logout", json={}).status_code == 204
+    assert COOKIE not in client.cookies
+    client.cookies.set(COOKIE, token)
+    assert client.get(INFO).status_code == 401
+    client.cookies.clear()
+    for change in ({"username": "unknown"}, {"password": short}):
+        failure = client.post(AUTH + "login", json={**credentials, **change})
+        assert failure.status_code == 401
+        assert failure.json() == {"detail": "Identifiants invalides"}
+    assert client.post(AUTH + "login", json=credentials).status_code == 200
+    assert client.get(INFO).status_code == 200
+    with app.state.db.begin() as conn:
+        conn.execute(text("UPDATE ui_sessions SET expires_at = CURRENT_TIMESTAMP"))
+    assert client.get(INFO).status_code == 401
+
+
+@pytest.mark.parametrize("route", ["login", "setup", "logout"])
+def test_json_required(client, route):
+    assert client.post(AUTH + route, content="{}").status_code == 415
+
+
+@pytest.mark.parametrize("size", [None, 31, 32, 33, 0])
+def test_key(monkeypatch, tmp_path, size, credentials):
+    key = tmp_path / "key"
+    if size is not None:
+        key.write_bytes(base64.b64encode(secrets.token_bytes(size)) if size else b"!")
+    monkeypatch.setenv("ZEROLOOT_MASTER_KEY_FILE", str(key))
+    monkeypatch.setenv("ZEROLOOT_COOKIE_SECURE", "true")
+    with TestClient(app, base_url="https://testserver") as client:
+        result = client.post(AUTH + "setup", json=credentials)
+        assert "Secure" in result.headers["set-cookie"]
+        assert client.get(INFO).json()["master_key_configured"] is (size == 32)
+
+
+def test_frontend(tmp_path):
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "index.html").write_text("Accueil")
+    (static / "app.js").write_text("script")
+    with TestClient(app) as client:
+        assert client.get("/app.js").text == "script"
+        assert client.get("/offers/123").text == "Accueil"
+        for method in ("GET", "POST"):
+            result = client.request(method, "/api/missing")
+            assert result.status_code == 404
+            assert "detail" in result.json()

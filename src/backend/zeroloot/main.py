@@ -1,0 +1,108 @@
+import os
+import platform
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .auth import current_user, router
+from .config import Settings
+from .db import database
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.settings = Settings()
+    app.state.db = database(app.state.settings.data)
+    try:
+        yield
+    finally:
+        app.state.db.dispose()
+
+
+app = FastAPI(title="ZeroLoot", version="0.1.0", lifespan=lifespan)
+app.include_router(router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, error):
+    # Ne jamais renvoyer les champs sensibles dans les erreurs de validation.
+    return JSONResponse({"detail": "Données invalides"}, status_code=422)
+
+
+@app.middleware("http")
+async def require_json(request: Request, call_next):
+    if request.method == "POST" and request.url.path.rstrip("/") in {
+        "/api/v1/auth/setup",
+        "/api/v1/auth/login",
+        "/api/v1/auth/logout",
+    }:
+        media = request.headers.get("content-type", "").partition(";")[0]
+        if media.strip().lower() != "application/json":
+            return JSONResponse({"detail": "JSON requis"}, status_code=415)
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/health")
+def health():
+    try:
+        with app.state.db.connect() as conn:
+            conn.scalar(text("SELECT 1"))
+    except SQLAlchemyError:
+        raise HTTPException(503, "Base indisponible") from None
+    return {"status": "ok"}
+
+
+@app.get("/api/v1/system/info")
+def system_info(request: Request):
+    settings = app.state.settings
+    with app.state.db.connect() as conn:
+        if current_user(request, conn) is None:
+            raise HTTPException(401, "Session requise")
+        return {
+            "name": app.title,
+            "version": app.version,
+            "python_version": platform.python_version(),
+            "database": {
+                "engine": "sqlite",
+                "journal_mode": conn.scalar(text("PRAGMA journal_mode")),
+                "revision": conn.scalar(
+                    text("SELECT version_num FROM alembic_version")
+                ),
+            },
+            "data_dir": str(settings.data),
+            "data_dir_writable": os.access(settings.data, os.W_OK),
+            "master_key_configured": settings.key_valid,
+            "time": datetime.now(UTC),
+        }
+
+
+@app.api_route(
+    "/api/{path:path}",
+    methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"],
+    include_in_schema=False,
+)
+def unknown_api(path: str):
+    raise HTTPException(404)
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def frontend(path: str):
+    root = app.state.settings.static
+    if path.split("/", 1)[0] in {"api", "health"} or not root or not root.is_dir():
+        raise HTTPException(404)
+    try:
+        for name in (path, "index.html"):
+            target = (root / name).resolve()
+            if target.is_relative_to(root) and target.is_file():
+                return FileResponse(target)
+    except (ValueError, OSError, RuntimeError):
+        pass
+    raise HTTPException(404)
