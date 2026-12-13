@@ -1,16 +1,17 @@
-# État actuel — 13/12/2026 (intégration de la phase 2)
+# État actuel — 13/12/2026 (intégration de la phase 3)
 
-Phases 0 et 1 terminées. Phase 2 (socle applicatif) intégrée et vérifiée en local. Le défaut de déconnexion (415) est corrigé (t8). Le déploiement est géré dans DMS-PROD (D005).
+Phases 0 à 2 terminées. Phase 3 (découverte MVP sans compte : Epic, Steam, GOG) intégrée et vérifiée **en local, hors ligne, sur fixtures synthétiques**. Les connecteurs n'ont **jamais** été exécutés contre les vrais stores. Déploiement géré dans DMS-PROD (D005).
 
 ## Stack (D004)
-- Backend `src/backend/` : Python 3.12, FastAPI, SQLAlchemy (SQL textuel), Alembic, SQLite en WAL, argon2-cffi, uvicorn. Projet uv (`pyproject.toml`, `uv.lock`), ruff, pytest.
-- Frontend `src/frontend/` : React 19, TypeScript, Vite 8, React Router, ESLint, Vitest + jsdom. Node ≥ 22.22 (`.nvmrc` = 22).
+- Backend `src/backend/` : Python 3.12, FastAPI, SQLAlchemy, Alembic, SQLite en WAL, argon2-cffi, uvicorn. Projet uv (`pyproject.toml`, `uv.lock`), ruff, pytest. Aucune dépendance ajoutée en phase 3 (connecteurs en bibliothèque standard).
+- Frontend `src/frontend/` : React 19, TypeScript, Vite 8, React Router, ESLint, Vitest + jsdom. Node ≥ 22.22 (`.nvmrc` = 22). Aucune dépendance ajoutée en phase 3.
 - `Dockerfile` multi-étapes à la racine : `node:22-alpine` (build Vite), puis `python:3.12-slim` + uv 0.13.15 (venv), puis l'image finale. UID 10001, port 8000, `VOLUME /data`, healthcheck en Python sur `/health`. `.dockerignore` en liste blanche.
-- CI `.github/workflows/ci.yml` : jobs backend (ruff, format, pytest), frontend (lint, typecheck, test, build), docker (build, puis `--read-only --tmpfs /tmp` et attente de `/health` = 200 et de l'état `healthy`), gitleaks (historique complet).
+- CI `.github/workflows/ci.yml` : jobs backend (ruff, format, pytest), frontend (lint, typecheck, test, build), docker (build, puis `--read-only --tmpfs /tmp` **avec `ZEROLOOT_SCAN_INTERVAL_HOURS=0`** et attente de `/health` = 200 et de l'état `healthy`), gitleaks (historique complet). Aucun job ne contacte les stores : pytest bloque `urllib.request.urlopen` (`tests/conftest.py`) et le conteneur de la CI démarre sans planificateur.
 
 ## Commandes de développement
-- Backend (`src/backend`) : `uv sync --frozen` · `uv run ruff check .` · `uv run ruff format --check .` · `uv run pytest` · `uv run uvicorn zeroloot.main:app --reload` (port 8000).
+- Backend (`src/backend`) : `uv sync --frozen` · `uv run ruff check .` · `uv run ruff format --check .` · `uv run pytest` · `uv run uvicorn zeroloot.main:app --reload` (port 8000 ; **lance un scan réel des stores** au démarrage sauf `ZEROLOOT_SCAN_INTERVAL_HOURS=0`).
 - Frontend (`src/frontend`) : `npm ci` · `npm run lint` · `npm run typecheck` · `npm run test` · `npm run build` · `npm run dev` (Vite redirige `/api` et `/health` vers `http://127.0.0.1:8000`).
+- Smoke test hors ligne de la phase 3 (racine du dépôt) : `uv run --project src/backend python scripts/smoke_phase3.py`.
 - Servir l'interface depuis le backend : `ZEROLOOT_STATIC_DIR=../frontend/dist` après `npm run build`.
 
 ## Variables d'environnement
@@ -21,43 +22,53 @@ Phases 0 et 1 terminées. Phase 2 (socle applicatif) intégrée et vérifiée en
 | `ZEROLOOT_MASTER_KEY_FILE` | Fichier contenant 32 octets en base64. Seule sa validité est contrôlée (`master_key_configured`). Aucun chiffrement pour l'instant. |
 | `ZEROLOOT_COOKIE_SECURE` | `true`/`1` sous HTTPS. Vaut `false` par défaut. |
 | `ZEROLOOT_LOG_LEVEL` | Vaut `INFO` par défaut. Le journal d'accès uvicorn est désactivé. |
+| `ZEROLOOT_SCAN_INTERVAL_HOURS` | Intervalle des scans de découverte, en heures. `6` par défaut, `0` = planificateur désactivé (scan manuel seulement), sinon entre 0,25 et 8760. Valeur invalide = échec du démarrage. (D007) |
 
 ## Endpoints
 - `GET /health` → `{"status":"ok"}` (fait un `SELECT 1`, renvoie 503 si la base est indisponible).
 - `GET /api/v1/auth/status` → `setup_required`, `authenticated`, `username`.
 - `POST /api/v1/auth/setup` : crée le premier admin (mot de passe ≥ 12 caractères), renvoie 409 si un compte existe déjà.
-- `POST /api/v1/auth/login` : 401 générique en cas d'échec, avec un hachage factice pour lisser le temps de réponse.
+- `POST /api/v1/auth/login` : 401 générique en cas d'échec, avec un hachage factice pour lisser le temps de réponse. **Limitation** en mémoire, fenêtre glissante de 15 min : 5 échecs par nom d'utilisateur, 20 par IP → 429 + `Retry-After`, message générique.
 - `POST /api/v1/auth/logout` → 204.
-- Ces trois POST exigent `Content-Type: application/json` et renvoient 415 sinon.
-- `GET /api/v1/system/info` (session requise, 401 sinon) : nom, version, version de Python, `database` (moteur, `journal_mode`, révision Alembic), `data_dir`, `data_dir_writable`, `master_key_configured`, `time`.
+- `GET /api/v1/system/info` (session requise) : nom, version, version de Python, `database`, `data_dir`, `data_dir_writable`, `master_key_configured`, `time`.
+- Phase 3 (session requise, 401 sinon) :
+  - `GET /api/v1/offers?status=current|active|upcoming|expired|all&platform=&kind=game|dlc&q=&sort=ends_at` → `{items, total}`. `current` (défaut) = actives + à venir. Tri par `ends_at` croissant, offres sans fin en dernier.
+  - `GET /api/v1/platforms` → `{items: [{slug, name, enabled, capabilities, state, last_scan, last_success_at, active_offers}]}`.
+  - `GET /api/v1/scans?limit=1..100&offset=` → `{items, total, limit, offset, running}`, du plus récent au plus ancien.
+  - `POST /api/v1/scans` (corps `{}`) → 202 `{"status":"started"}`, 409 si un scan est en cours.
+- Les POST `auth/setup`, `auth/login`, `auth/logout` et `scans` exigent `Content-Type: application/json` (415 sinon).
 - `/api/*` inconnu → 404 JSON. Toutes les réponses `/api/*` portent `Cache-Control: no-store`. Toute autre route GET sert le fichier statique correspondant, ou `index.html` en repli (SPA).
 
-## Base (migration `0001`)
-`settings` (key, value JSON, updated_at), `platforms` (slug unique, name, enabled), `offers` (platform_id → platforms, title, url, starts_at, ends_at, status, external_id, unique(platform_id, external_id)), `users` (username unique, password_hash argon2), `ui_sessions` (token_hash SHA-256 unique, user_id, expires_at à 7 jours).
+## Base
+- Migration `0001` : `settings`, `platforms`, `offers`, `users`, `ui_sessions`.
+- Migration `0002` (D007) : offres enrichies (`kind`, `ownership`, `license_platform`, `image_url`, `first_seen_at`, `last_seen_at` ; statut calculé à la lecture), état par connecteur dans `platforms` (`state`, `last_scan_at`, `last_success_at`, `last_message`), table `scan_runs`. Unicité `(platform_id, external_id)`, rien n'est supprimé.
 
-## Vérifié le 13/12/2026 dans le worktree d'intégration (t5, puis revérifié par t7)
-- Backend : `uv sync --frozen` OK. ruff check OK. ruff format OK (9 fichiers). pytest : 11 passés.
-- Frontend : `npm ci` OK (0 vulnérabilité). Lint OK, typecheck OK. Vitest : 25 tests passés (4 fichiers). Build OK (JS 272 kB, 86 kB gzip).
-- Test de bout en bout avec uvicorn local (`ZEROLOOT_DATA_DIR` = dossier temporaire système, supprimé ensuite ; `ZEROLOOT_STATIC_DIR` = chemin absolu de `src/frontend/dist`) :
-  - `/health` → 200 ; `/` et `/offers` → `index.html` ; `/assets/index-*.js` → 200 (`text/javascript`) ; `/api/v1/nope` → 404.
-  - `system/info` sans cookie → 401 ; `auth/status` → `setup_required: true`.
-  - setup → 200, cookie `HttpOnly; SameSite=strict; Path=/; Max-Age=604800` ; second setup → 409.
-  - `system/info` avec cookie → 200 (WAL, révision 0001, `Cache-Control: no-store`).
-  - Déconnexion telle que l'envoie le frontend (POST sans corps ni `Content-Type`) → **415**, session toujours active. Déconnexion avec `{}` en JSON → 204, puis `authenticated: false` ; connexion → 200.
-  - Mot de passe généré à l'exécution, jamais écrit.
-- **Correctif de la déconnexion (t8, 13/12/2026)** : `src/frontend/src/api/client.ts` envoie toujours `Content-Type: application/json` et un corps JSON (`{}` par défaut) sur POST/PUT/PATCH/DELETE ; `api.logout` envoie `{}`. `AuthProvider` : un 401 mène à l'écran de connexion, toute autre erreur est affichée (`AppShell`) et l'utilisateur reste connecté. Backend inchangé.
-  - Frontend : lint OK, typecheck OK, Vitest 35 tests passés (4 fichiers), build OK.
-  - Bout en bout (uvicorn local, données en dossier temporaire système supprimé ensuite) : ancienne requête → 415 ; requête du nouveau client → 204 avec cookie effacé ; `system/info` avec l'ancien cookie → 401.
+## Frontend (phase 3)
+- Page Offres : filtres (statut, plateforme, type, recherche), lien officiel, compte à rebours de fin, badges plateforme et type, état vide.
+- Dashboard : offres actives, prochaine fin, état des connecteurs, dernier scan.
+- Page Système : état des connecteurs, historique des scans, bouton « Scanner maintenant » (gère 409).
+
+## Vérifié le 13/12/2026 dans le worktree d'intégration de la phase 3 (t4)
+- Backend : `uv sync --frozen` OK. `ruff check` OK. `ruff format --check` OK (28 fichiers). **pytest : 51 passés** (test_app, test_connectors, test_discovery, test_login_rate_limit, test_migrations).
+- Frontend : `npm ci` OK (0 vulnérabilité). Lint OK (0 avertissement), typecheck OK. **Vitest : 63 tests passés (7 fichiers)**. Build OK (JS 286 kB, 90 kB gzip ; CSS 6,5 kB).
+- Contrat d'API contrôlé par lecture entre `zeroloot/routers/{offers,platforms,scans}.py` + `zeroloot/store.py` et `src/frontend/src/api/{types,client}.ts` : noms de champs (`Offer`, `Platform`, `ScanRun`, `ScanList`), paramètres (`status`, `platform`, `kind`, `q`, `sort`, `limit`, `offset`), 202/409, corps `{}` + JSON sur `POST /scans`. Aucun écart.
+- **Smoke test hors ligne** `scripts/smoke_phase3.py` : application réelle via `TestClient`, données dans un dossier temporaire supprimé ensuite, `ZEROLOOT_SCAN_INTERVAL_HOURS=0`, horloge figée au 13/12/2026 12:00 UTC, connecteurs réels Epic/Steam/GOG alimentés par `src/backend/tests/fixtures`, `urlopen` bloqué, mot de passe généré par `secrets`. Résultat **OK** :
+  - `/health` 200 ; `/offers` sans session 401 ; setup 200 ; plateformes `unknown` avant scan ; `POST /scans` sans JSON 415.
+  - `POST /scans {}` 202 ; pendant le scan (Epic retenu volontairement), `running=true` et second POST **409**.
+  - 3 exécutions `manual` en `ok` (Epic 4, Steam 2, GOG 1 offres) ; 7 offres sur les 3 plateformes, champs identiques au type `Offer`, liens `https://` ; filtre `kind=dlc` ; tri par `ends_at` ; plateformes `ok` avec dernier scan.
+  - Second scan : même nombre d'offres (déduplication), 6 exécutions dans l'historique.
+  - Login : 5 × 401 puis **429** avec `Retry-After` ; l'admin se connecte toujours (autre nom d'utilisateur).
 - gitleaks 8.30.1 :
-  - `gitleaks git --no-banner` (historique, 8 commits) : aucune fuite.
-  - `gitleaks dir . --no-banner` : 2 alertes `generic-api-key`, toutes deux dans `src/backend/.venv/` (code de SQLAlchemy : `orm/mapped_collection.py`, `orm/unitofwork.py`). Faux positifs hors dépôt (`.venv` ignoré par Git). Aucune alerte dans le code du projet.
-- Contrôlé par lecture : les appels du frontend correspondent aux routes et aux schémas du backend (types `AuthStatus`, `AuthUser` et `SystemInfo` alignés, longueur minimale du mot de passe 12 des deux côtés). L'étape frontend du Dockerfile correspond à `src/frontend` (`package-lock.json`, `npm ci`, `npm run build` → `dist`). La seule exception, la déconnexion, est corrigée depuis t8.
-- **Non vérifié** : build et exécution de l'image Docker (pas de Docker en local) et exécution de la CI GitHub (rien n'est poussé).
+  - `gitleaks git --no-banner .` (historique, 16 commits) : aucune fuite.
+  - `gitleaks dir --no-banner .` : 2 alertes, toutes deux dans `src/backend/.venv/` (SQLAlchemy `orm/mapped_collection.py`, `orm/unitofwork.py`), mêmes faux positifs qu'en phase 2, hors dépôt. Aucune alerte dans le code du projet.
+- **Non vérifié** :
+  - Connecteurs contre les **vrais stores** Epic, Steam, GOG (aucun appel réseau effectué) : les fixtures sont **synthétiques**, rédigées d'après la structure décrite dans docs/research/STORE_CAPABILITIES.md. La combinaison Steam `json=1` + `category1` n'a jamais été testée.
+  - Build et exécution de l'image Docker (pas de Docker en local) et exécution de la CI GitHub (rien n'est poussé).
+  - Fonctionnement sur la durée du planificateur (scans toutes les 6 h, redémarrages) et interface dans un vrai navigateur.
 
 ## Outils et environnement
 - Outils présents : git, node, npm, python, uv, claude, codex, loom, rtk, rg, fd, jq, ast-grep, gh, glab, gitleaks, trivy, k6, opencode.
 - Outils absents : docker, semgrep, ollama. Les builds Docker se font dans la CI et sur PROX-DOCKER (D005).
 - Loom : projet `ZeroLoot` avec claude-code, codex et opencode.
-- Serena n'est pas encore activé sur ZeroLoot.
-- Sandbox Codex : pas d'accès à PyPI et pas de droit de commit Git (constaté pendant la phase 2).
+- Sandbox Codex : pas d'accès à PyPI et pas de droit de commit Git.
 - Scan de secrets de Loom (au commit) : il bloque les mots de passe écrits en dur dans les tests et parcourt l'historique. Les mots de passe de test sont générés à l'exécution (`secrets.token_urlsafe`).
