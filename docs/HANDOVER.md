@@ -1,22 +1,21 @@
 # Handover
 
-**Objectif actuel** : obtenir la validation du socle (docs/architecture/ARCHITECTURE_DECISION.md), puis démarrer la phase 2.
+**Objectif actuel** : phase 2 (socle applicatif), via un plan Loom BALANCED à relire puis approuver.
 
 **Terminé**
-- Dépôt, instructions (AGENTS.md, CLAUDE.md, docs/AGENT_PROFILES.md), .gitignore, .vscode (exclusions et tâches), scripts/doctor.ps1, Loom init.
-- Étude : Codex → EXISTING_PROJECTS, COMPARISON_MATRIX, LICENSE_REVIEW, SECURITY_REVIEW. Claude (sous-agent) → STORE_CAPABILITIES, ALTERNATIVES.
-- Proposition : nouvelle application Python/FastAPI + SQLite/Alembic + React/TS, monolithe modulaire, ClaimGuard, récupération opt-in.
+- Phases 0 et 1 (dépôt, instructions, étude, proposition d'architecture).
+- D004 validé : FastAPI + SQLite/Alembic + React/TS, monolithe modulaire.
+- D005 : déploiement géré par DMS-PROD (projet Ansible `zeroloot`, Semaphore, PROX-DOCKER .162:10030). Le contrat d'image est dans docs/DECISIONS.md.
 
-**Restant (après validation)**
-1. Phase 2 via `loom orchestrate -o claude-code -w claude-code,codex -p 2 --plan-only "<objectif>"`, puis `loom orchestra:approve`.
-2. Découpage proposé : Codex = backend (modèle, migrations, API) ; Claude = frontend (squelette UI). Fichiers disjoints (`src/backend/**` / `src/frontend/**`).
-3. Ajouter les tâches VS Code dépendantes de la stack : Start/Stop Dev, Run Tests, Quality Gates, Performance Audit, Docker Build.
-4. Activer Serena sur ZeroLoot.
+**En cours**
+- `loom orchestrate -o claude-code -w claude-code,codex -p 2 --plan-only` lancé pour la phase 2. Relire le plan (`loom open`), puis `loom orchestra:approve`.
+- Découpage prévu : Codex → `src/backend/**`, Dockerfile, CI ; Claude → `src/frontend/**`. Fichiers disjoints, intégration dans `integration`.
 
-**Décisions** : docs/DECISIONS.md (D001 à D004).
+**Restant**
+1. Après la phase 2 : tâches VS Code liées à la stack (Start/Stop Dev, Run Tests, Quality Gates, Docker Build).
+2. Activer Serena sur ZeroLoot dès le premier code Python.
+3. Côté DMS-PROD : pousser le commit 133dce0 et lancer le synchroniseur Semaphore.
 
-**Tests exécutés** : doctor.ps1 OK, tasks.json valide, gitleaks sans fuite, test des worktrees OK. Aucun test applicatif (pas de code).
+**Problèmes connus** : pas de Docker en local (le build se fait sur l'hôte et dans la CI). MCP Loom non connecté. Visibilité du dépôt GitHub non vérifiée : s'il est privé, il faut une clé de déploiement sur .162. CGU Epic et GOG non lues.
 
-**Problèmes connus** : MCP Loom non connecté (son enregistrement nécessite l'accord de l'utilisateur). Docker absent. Le sandbox Codex sous Windows bloque PowerShell, donc les clones et trivy y sont impossibles. CGU Epic et GOG non lues.
-
-**Prochaine action** : attendre la validation de l'utilisateur sur D004.
+**Prochaine action** : relire et approuver le plan Loom de la phase 2.

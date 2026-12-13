@@ -3,8 +3,8 @@
 | Phase | Contenu | État |
 |---|---|---|
 | 0 — Initialisation | Dépôt, Loom, instructions, mémoire, VS Code | ✅ |
-| 1 — Étude et socle | 6 rapports dans docs/research, proposition d'architecture | ✅ en attente de validation |
-| 2 — Socle applicatif | FastAPI, SQLite + Alembic, auth UI, squelette React (Dashboard, Offers, Settings, System), Dockerfile non-root et healthcheck, CI, tests initiaux | ⏳ |
+| 1 — Étude et socle | 6 rapports dans docs/research, proposition d'architecture | ✅ validé (D004) |
+| 2 — Socle applicatif | FastAPI, SQLite + Alembic, auth UI, squelette React (Dashboard, Offers, Settings, System), Dockerfile non-root et healthcheck (contrat D005), CI, tests initiaux | 🔄 plan Loom |
 | 3 — Découverte MVP | Connecteurs **Epic, Steam, GOG** (public), catalogue, déduplication, historique, filtres, liens officiels, planification toutes les 6 h | ⏳ |
 | 4 — Notifications | Webhooks Discord, rappels J-3/J-1/H-6, résumé hebdomadaire, déduplication | ⏳ |
 | 5 — Comptes | UI comptes, chiffrement, sessions, MFA interactif, vérification de possession (Steam officielle d'abord) | ⏳ |

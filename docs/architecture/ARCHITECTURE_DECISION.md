@@ -1,4 +1,4 @@
-# Décision de socle — proposition du 13/12/2026 (en attente de validation)
+# Décision de socle — validée le 13/12/2026 (D004)
 
 Sources : [EXISTING_PROJECTS](../research/EXISTING_PROJECTS.md), [COMPARISON_MATRIX](../research/COMPARISON_MATRIX.md), [LICENSE_REVIEW](../research/LICENSE_REVIEW.md), [SECURITY_REVIEW](../research/SECURITY_REVIEW.md), [STORE_CAPABILITIES](../research/STORE_CAPABILITIES.md), [ALTERNATIVES](../research/ALTERNATIVES.md).
 
