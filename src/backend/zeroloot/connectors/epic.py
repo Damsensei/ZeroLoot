@@ -6,18 +6,34 @@ URL = "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?lo
 STORE = "https://store.epicgames.com/en-US"
 
 
+def clean_slug(value) -> str | None:
+    # Epic renvoie la chaîne littérale "[]" pour les jeux mystère non révélés.
+    if not isinstance(value, str):
+        return None
+    slug = value.strip().removesuffix("/home").strip("/")
+    if not slug or any(c in slug for c in "[]{} "):
+        return None
+    return slug
+
+
 def product_url(item: dict) -> str:
-    slug = item.get("productSlug")
+    attributes = {
+        a.get("key"): a.get("value") for a in item.get("customAttributes") or []
+    }
+    candidates = [item.get("productSlug")]
     for mappings in (
         (item.get("catalogNs") or {}).get("mappings"),
         item.get("offerMappings"),
     ):
-        if not slug:
-            slug = next(
-                (m["pageSlug"] for m in mappings or [] if m.get("pageSlug")), None
-            )
+        candidates += [m.get("pageSlug") for m in mappings or []]
+    candidates.append(attributes.get("com.epicgames.app.productSlug"))
+    slug = next((s for c in candidates if (s := clean_slug(c))), None)
     if slug:
-        return f"{STORE}/p/{quote(slug.removesuffix('/home').strip('/'))}"
+        return f"{STORE}/p/{quote(slug)}"
+    # Jeu mystère ou sans page produit : page officielle des jeux gratuits.
+    vault = clean_slug(attributes.get("com.epicgames.app.freegames.vault.slug"))
+    if vault:
+        return f"{STORE}/{quote(vault)}"
     return f"{STORE}/browse?q={quote(item['title'], safe='')}"
 
 

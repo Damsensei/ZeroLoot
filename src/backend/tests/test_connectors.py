@@ -137,3 +137,24 @@ def test_default_request(monkeypatch):
     (request,) = open_url.call_args.args
     assert request.get_header("User-agent") == "ZeroLoot/0.1.0 (+self-hosted)"
     assert open_url.call_args.kwargs["timeout"] == 15
+
+
+def test_epic_mystery_game_links_to_free_games_page():
+    # Réponse réelle d'Epic (13/12/2026) : productSlug vaut la chaîne "[]"
+    # pour un jeu mystère non révélé, ce qui donnait une page 404.
+    fetch = fixtures({epic.URL: "epic/mystery.json"})
+    offers = {o.title: o for o in epic.EpicConnector(fetch, Mock()).discover()}
+    mystery = offers["Mystery Game 2 - Holiday Sale 2026"]
+    assert mystery.url == f"{epic.STORE}/free-games"
+    assert "%5B" not in mystery.url
+    revealed = offers["Skull and Bones Deluxe Edition"]
+    assert revealed.url == f"{epic.STORE}/p/skull-and-bones--deluxe-edition"
+
+
+@pytest.mark.parametrize("value", [None, "", "[]", " [] ", "{}", "a b", 3])
+def test_epic_rejects_invalid_slugs(value):
+    assert epic.clean_slug(value) is None
+
+
+def test_epic_slug_cleanup():
+    assert epic.clean_slug("/my-game/home") == "my-game"
