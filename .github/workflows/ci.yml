@@ -46,8 +46,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t zeroloot:ci .
       - name: Vérifier le démarrage en lecture seule
+        # Planificateur désactivé : la CI ne contacte jamais les vrais stores.
         run: |
           docker run -d --name zeroloot --read-only --tmpfs /tmp \
+            -e ZEROLOOT_SCAN_INTERVAL_HOURS=0 \
             -v zeroloot-data:/data -p 8000:8000 zeroloot:ci
           deadline=$((SECONDS + 60))
           while (( SECONDS < deadline )); do

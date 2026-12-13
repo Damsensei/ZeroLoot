@@ -1,41 +1,40 @@
 # Handover
 
-**Objectif actuel** : premier déploiement sur PROX-DOCKER via Semaphore, puis phase 3 (connecteurs de découverte).
+**Objectif actuel** : premier scan réel contrôlé des stores (validé par l'utilisateur), puis déploiement sur PROX-DOCKER via Semaphore et phase 4 (notifications Discord).
 
 **Terminé**
 - Phases 0 et 1 : dépôt, instructions, étude, architecture. D004 (socle) et D005 (déploiement par DMS-PROD et contrat d'image) validés.
-- Phase 2 intégrée (plan Loom BALANCED : Codex sur backend, Dockerfile et CI ; Claude sur frontend) :
-  - Backend FastAPI : SQLite WAL, migration Alembic `0001`, `/health`, `/api/v1/system/info`, authentification locale (D006), service de la SPA.
-  - Frontend React/TS/Vite : connexion, setup, Dashboard, Offres, Paramètres, Système, thème sombre/clair.
-  - Dockerfile multi-étapes et CI GitHub Actions.
-- Vérification d'intégration (tâche t5, refaite par la tâche t7 le 13/12/2026, même résultat) :
-  - Lint, tests et build verts des deux côtés (pytest 11, Vitest 25).
-  - Test de bout en bout réussi (sauf la déconnexion, toujours en échec).
-  - gitleaks : historique sans fuite. Le scan du dossier ne signale que 2 faux positifs dans `.venv` (SQLAlchemy).
-  - Appels API du frontend et étape frontend du Dockerfile conformes, sauf la déconnexion.
-  - Détail dans docs/CURRENT_STATE.md.
-- Bug de déconnexion **corrigé** (tâche t8, 13/12/2026) : le client API envoie toujours `Content-Type: application/json` et un corps JSON (`{}` par défaut) sur POST/PUT/PATCH/DELETE. En cas d'échec de la déconnexion autre que 401, l'interface affiche une erreur et l'utilisateur reste connecté. Backend inchangé. Tests Vitest ajoutés (35 au total) et test de bout en bout réel : 204, puis 401 avec l'ancien cookie.
-- Revue de sécurité indépendante (Codex) : aucun point critique. Les 2 points mineurs sont corrigés (tâche t10 : nouveau hachage argon2 à la connexion si les paramètres ont changé ; `Cache-Control: no-store` aussi sur les réponses 415). Les 2 points importants (rate limiting du login, setup du premier lancement ouvert) sont suivis dans « Restant » et « Problèmes connus ».
+- Phase 2 intégrée et vérifiée (backend FastAPI + auth locale D006, frontend React, Dockerfile, CI). Bug de déconnexion corrigé (t8). Revue de sécurité Codex : points mineurs corrigés (t10).
+- **Phase 3 intégrée (plan Loom, tâches t1 à t5, intégration t4 le 13/12/2026)** — décisions dans D007 :
+  - Connecteurs publics Epic, Steam, GOG en bibliothèque standard, filtres de faux positifs, 403/429/CAPTCHA → `degraded` sans nouvelle tentative.
+  - Migration `0002` (offres enrichies, statut calculé, dédup `(plateforme, external_id)`, historique conservé, `scan_runs`, état par connecteur).
+  - Planificateur en processus (`ZEROLOOT_SCAN_INTERVAL_HOURS`, défaut 6, `0` = désactivé), verrou, scan au démarrage, erreurs isolées.
+  - API `GET /offers`, `GET /platforms`, `GET /scans`, `POST /scans` (202/409).
+  - Limitation des tentatives de connexion (5 échecs par nom, 20 par IP sur 15 min, 429 + `Retry-After`).
+  - UI : Offres, Dashboard, Système (« Scanner maintenant »).
+  - Vérifications t4 : ruff OK, pytest 51, eslint OK, typecheck OK, Vitest 63, build OK ; contrat d'API aligné ; smoke test hors ligne `scripts/smoke_phase3.py` OK (202, 409, 429, dédup) ; gitleaks : historique propre, seuls 2 faux positifs dans `.venv`. CI : le conteneur du job docker démarre avec `ZEROLOOT_SCAN_INTERVAL_HOURS=0` pour ne jamais contacter les stores. Détail dans docs/CURRENT_STATE.md.
 
 **En cours** : rien en exécution.
 
 **Restant**
-1. Limiter les tentatives de connexion (rate limiting du login) avant toute exposition de l'instance.
-3. Phase 3 : connecteurs de découverte (offres affichées et notifiables sans compte, découverte indépendante de la récupération).
-4. ClaimGuard (contrôle « total = 0 », arrêt et passage en manuel en cas de doute), puis la récupération, désactivée par défaut.
-5. Chiffrement AES-256-GCM des credentials et sessions de plateforme, avec la clé lue depuis `ZEROLOOT_MASTER_KEY_FILE`.
-6. Tâches VS Code : Start/Stop Dev, Run Tests, Quality Gates, Docker Build.
-7. Activer Serena sur le projet ZeroLoot (le code Python existe maintenant).
-8. Côté DMS-PROD (commit 133dce0 poussé) : lancer le synchroniseur Semaphore, puis « Docker | Installer un projet » → ZeroLoot (Prévisualiser, puis Déployer). Créer le compte admin aussitôt après.
-9. Jeton de setup optionnel pour le premier lancement (fourni par l'environnement, exigé par `/api/v1/auth/setup` s'il est configuré).
+1. **Premier scan réel contrôlé** (avec accord explicite de l'utilisateur) : un seul `POST /api/v1/scans` sur une instance locale lancée avec `ZEROLOOT_SCAN_INTERVAL_HOURS=0`, puis comparer les offres obtenues aux pages officielles et corriger les connecteurs. Remplacer ensuite les fixtures synthétiques par des réponses réelles anonymisées.
+2. Déploiement par Semaphore (DMS-PROD, commit 133dce0 poussé) : synchroniseur, puis « Docker | Installer un projet » → ZeroLoot. Créer le compte admin aussitôt après.
+3. Phase 4 : notifications Discord (webhooks, rappels J-3/J-1/H-6, résumé hebdomadaire, déduplication).
+4. Jeton de setup optionnel pour le premier lancement (fourni par l'environnement, exigé par `/api/v1/auth/setup` s'il est configuré).
+5. ClaimGuard (contrôle « total = 0 », arrêt et passage en manuel en cas de doute), puis la récupération, désactivée par défaut.
+6. Chiffrement AES-256-GCM des credentials et sessions de plateforme, clé lue depuis `ZEROLOOT_MASTER_KEY_FILE`.
+7. Tâches VS Code : Start/Stop Dev, Run Tests, Quality Gates, Docker Build.
+8. Activer Serena sur le projet ZeroLoot.
 
 **Problèmes connus**
-- ~~Bug : la déconnexion ne fonctionne pas depuis l'interface~~ — **corrigé en t8** (le frontend envoie `{}` en JSON ; le contrôle 415 du backend, voulu contre le CSRF, est conservé).
-- Pas de Docker en local : l'image est construite par la CI (verte le 13/12/2026, run 49172482576 : backend, frontend, docker `--read-only` + `/health`, gitleaks) et sur l'hôte par Ansible.
-- La sandbox Codex n'a ni accès à PyPI ni droit de commit Git. Le `uv.lock` a été produit hors sandbox, et les commits passent par Loom. Pour planifier les tâches backend : les dépendances sont figées à l'avance, ou bien `uv lock`/`uv sync` sont lancés hors de la sandbox.
-- Le scan de secrets de Loom bloque les mots de passe écrits en dur dans les tests et parcourt aussi l'historique. Générer les mots de passe de test à l'exécution (`secrets.token_urlsafe`), ne jamais les écrire.
+- **Connecteurs non validés contre les vrais stores** : aucun appel réseau n'a été fait, les fixtures sont **synthétiques**. La combinaison Steam `json=1` + `category1=998|21` n'a jamais été testée. Le format de la bannière GOG et le sens de `discountPercentage` chez Epic viennent de l'étude (LootScraper), pas d'une observation directe récente.
+- `uvicorn` en local sans `ZEROLOOT_SCAN_INTERVAL_HOURS=0` déclenche un **scan réel** au démarrage : ne pas lancer sans accord tant que le point 1 n'est pas fait.
 - Le setup du premier admin reste ouvert tant que personne ne l'a fait : quiconque atteint l'instance peut créer le compte. **Ne pas exposer l'instance à Internet avant le setup.**
-- Aucune limitation du nombre de tentatives de connexion pour l'instant (à prévoir avant toute exposition).
-- Dépôt GitHub public : le clonage anonyme par Ansible fonctionne. CGU d'Epic et de GOG non lues.
+- Limitation du login en mémoire : remise à zéro à chaque redémarrage. Derrière un reverse proxy, l'IP vue est celle du proxy (compteur IP partagé). Un tiers peut bloquer temporairement (15 min) la connexion de l'admin en échouant 5 fois avec son nom.
+- Planificateur et verrou valables pour un seul processus uvicorn (pas de `--workers`).
+- Pas de Docker en local : l'image est construite par la CI et sur l'hôte par Ansible.
+- La sandbox Codex n'a ni accès à PyPI ni droit de commit Git : dépendances figées à l'avance, commits par Loom.
+- Le scan de secrets de Loom bloque les mots de passe écrits en dur dans les tests : les générer à l'exécution (`secrets.token_urlsafe`).
+- Dépôt GitHub public. CGU d'Epic et de GOG non lues (à faire avant le premier scan réel).
 
-**Prochaine action** : déploiement par Semaphore (utilisateur), puis recette sur http://192.168.1.162:10030.
+**Prochaine action** : l'utilisateur valide (ou non) le premier scan réel contrôlé décrit dans « Restant » 1.
