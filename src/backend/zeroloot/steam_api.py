@@ -1,5 +1,7 @@
 import json
+import math
 import re
+import time
 import urllib.request
 from dataclasses import dataclass
 from urllib.error import HTTPError
@@ -7,6 +9,8 @@ from urllib.parse import urlencode, urlsplit
 
 ENDPOINT = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
 _MAX_BYTES = 8 * 1024 * 1024
+_CHUNK = 64 * 1024
+_TOTAL_FACTOR = 3  # durée totale maximale = 3 × timeout
 _PROFILE = re.compile(r"https://steamcommunity\.com/profiles/(7656119[0-9]{10})/?")
 
 
@@ -27,7 +31,11 @@ def validate_api_key(key: str) -> str:
 
 
 def mask_api_key(key: str) -> str:
-    return "••••" + key[-4:]
+    # Au plus 4 caractères révélés, et aucun si la valeur est trop courte pour
+    # que ces 4 caractères n'en soient qu'une petite partie.
+    if not isinstance(key, str) or len(key.strip()) < 16:
+        return "••••"
+    return "••••" + key.strip()[-4:]
 
 
 @dataclass(frozen=True)
@@ -42,6 +50,8 @@ _UNAVAILABLE = OwnedGamesResult("error", frozenset(), "Steam injoignable")
 _PRIVATE = OwnedGamesResult(
     "private", frozenset(), "Bibliothèque privée ou vide : possession inconnue"
 )
+_MALFORMED_KEY = OwnedGamesResult("invalid_key", frozenset(), "Clé Web API invalide")
+_MALFORMED_ID = OwnedGamesResult("error", frozenset(), "SteamID64 invalide")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -82,7 +92,7 @@ def _decode(body: bytes) -> OwnedGamesResult:
     return OwnedGamesResult("ok", appids, "Bibliothèque Steam consultée")
 
 
-def _result(response) -> OwnedGamesResult:
+def _result(response, deadline: float) -> OwnedGamesResult:
     if response.status in (401, 403):
         return OwnedGamesResult(
             "invalid_key", frozenset(), "Clé Web API refusée par Steam"
@@ -96,20 +106,53 @@ def _result(response) -> OwnedGamesResult:
     url = urlsplit(response.geturl())
     if url.scheme != "https" or url.netloc != "api.steampowered.com":
         return _INVALID
-    return _decode(response.read(_MAX_BYTES + 1))
+    return _decode(_read_capped(response, deadline))
+
+
+def _read_capped(response, deadline: float) -> bytes:
+    # Lecture par blocs : plafond de taille et durée totale bornée (le timeout
+    # du socket ne borne que chaque lecture, pas un serveur qui envoie au compte-gouttes).
+    chunks = []
+    size = 0
+    while size <= _MAX_BYTES:
+        if time.monotonic() > deadline:
+            raise TimeoutError
+        chunk = response.read(min(_CHUNK, _MAX_BYTES + 1 - size))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b"".join(chunks)
 
 
 class SteamApiClient:
     def __init__(self, timeout: float = 10.0, opener=None):
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, int | float)
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("Délai d'attente invalide")
         self.timeout = timeout
         self.opener = opener
 
     def get_owned_games(self, api_key: str, steam_id: str) -> OwnedGamesResult:
+        # Identifiants mal formés : aucun appel réseau, message distinct de « injoignable ».
         try:
+            key = validate_api_key(api_key)
+        except ValueError:
+            return _MALFORMED_KEY
+        try:
+            steamid = parse_steam_id(steam_id)
+        except ValueError:
+            return _MALFORMED_ID
+        try:
+            deadline = time.monotonic() + self.timeout * _TOTAL_FACTOR
             query = urlencode(
                 {
-                    "key": validate_api_key(api_key),
-                    "steamid": parse_steam_id(steam_id),
+                    "key": key,
+                    "steamid": steamid,
                     "include_appinfo": 0,
                     "include_played_free_games": 1,
                 }
@@ -121,7 +164,7 @@ class SteamApiClient:
             except HTTPError as exc:
                 response = exc
             with response:
-                return _result(response)
+                return _result(response, deadline)
         except Exception:  # noqa: BLE001
             # L'URL complète, clé comprise, peut figurer dans l'exception.
             return _UNAVAILABLE

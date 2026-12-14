@@ -1,3 +1,4 @@
+import itertools
 import json
 import secrets
 import socket
@@ -8,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from zeroloot import steam_api
 from zeroloot.steam_api import (
     ENDPOINT,
     SteamApiClient,
@@ -24,6 +26,15 @@ def offline(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", forbidden)
     monkeypatch.setattr(socket, "create_connection", forbidden)
+    monkeypatch.setattr(socket, "getaddrinfo", forbidden)
+
+
+def test_offline_guard():
+    # Le client par défaut (opener=None) passe par http.client → socket.create_connection.
+    with pytest.raises(pytest.fail.Exception):
+        socket.create_connection(("api.steampowered.com", 443))
+    with pytest.raises(pytest.fail.Exception):
+        socket.getaddrinfo("api.steampowered.com", 443)
 
 
 @pytest.fixture
@@ -81,6 +92,22 @@ def test_parse_steam_id(steam_id):
         profile.replace(".com", ".com.example"),
         profile + "?",
         profile + "#fragment",
+        profile + "/games",
+        profile + "//",
+        profile.replace("steamcommunity.com", "steamcommunity.com:443"),
+        profile.replace("steamcommunity.com", "user@steamcommunity.com"),
+        profile.replace("steamcommunity.com", "steamcommunity.com@evil.example"),
+        profile.replace("steamcommunity.com", "www.steamcommunity.com"),
+        profile.replace("steamcommunity.com", "steamcommunity.com.evil"),
+        profile.replace("steamcommunity.com", "steamcommunity․com"),
+        f"https://evil.example/?u=https://steamcommunity.com/profiles/{steam_id}",
+        steam_id[:8] + " " + steam_id[8:],
+        # Chiffres non ASCII : str.isdigit() les accepterait.
+        steam_id[:-1] + "١",
+        steam_id.translate({ord(c): ord(c) + 0xFEE0 for c in "0123456789"}),
+        "",
+        None,
+        int(steam_id),
     ):
         with pytest.raises(ValueError, match="^SteamID64 invalide$"):
             parse_steam_id(value)
@@ -88,10 +115,45 @@ def test_parse_steam_id(steam_id):
 
 def test_api_key(key):
     assert validate_api_key(f" {key.upper()} ") == key.upper()
-    assert mask_api_key(key) == "••••" + key[-4:]
-    for value in (key[:-1], key + "0", "z" + key[1:]):
+    fullwidth = key.translate({ord(c): ord(c) + 0xFEE0 for c in "0123456789abcdef"})
+    for value in (key[:-1], key + "0", "z" + key[1:], fullwidth, "", None, b"0" * 32):
         with pytest.raises(ValueError, match="^Clé Web API invalide$"):
             validate_api_key(value)
+
+
+def test_mask_api_key(key):
+    assert mask_api_key(key) == "••••" + key[-4:]
+    assert mask_api_key(f" {key} ") == "••••" + key[-4:]
+    # Une valeur courte ne doit jamais être révélée, même partiellement.
+    for value in ("", "a", "abcd", "abcdefgh", key[:15], None, 1234):
+        assert mask_api_key(value) == "••••"
+
+
+@pytest.mark.parametrize(
+    ("api_key", "steamid", "status", "message"),
+    [
+        ("bad", None, "invalid_key", "Clé Web API invalide"),
+        (None, "bad", "error", "SteamID64 invalide"),
+        (None, "https://steamcommunity.com/id/name", "error", "SteamID64 invalide"),
+    ],
+)
+def test_malformed_credentials(key, steam_id, api_key, steamid, status, message):
+    def opener(*args, **kwargs):
+        pytest.fail("Aucun appel attendu avec des identifiants mal formés")
+
+    client = SteamApiClient(opener=opener)
+    result = client.get_owned_games(api_key or key, steamid or steam_id)
+    assert (result.status, result.message, result.appids) == (
+        status,
+        message,
+        frozenset(),
+    )
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf"), None, True])
+def test_invalid_timeout(timeout):
+    with pytest.raises(ValueError):
+        SteamApiClient(timeout=timeout)
 
 
 def test_get_owned_games(check, key, steam_id):
@@ -144,11 +206,17 @@ def test_http_error(check, code):
         assert result.message == "Limite de requêtes Steam atteinte"
 
 
-@pytest.mark.parametrize("error", [TimeoutError, URLError, OSError])
+@pytest.mark.parametrize(
+    "error", [TimeoutError, URLError, OSError, ValueError, RuntimeError]
+)
 def test_transport_error(check, error):
     def opener(request, timeout):
-        raise error(request.full_url)
+        try:
+            raise HTTPError(request.full_url, 500, request.full_url, {}, None)
+        except HTTPError as cause:
+            raise error(request.full_url) from cause
 
+    # Aucune exception (ni sa cause chaînée, qui porte l'URL avec la clé) ne remonte.
     check(opener, "error")
 
 
@@ -189,13 +257,37 @@ def test_redirect(check, monkeypatch):
 
 
 def test_size_limit(check):
-    response = Response(b'{"response":{}}' + b" " * (8 * 1024 * 1024))
+    limit = 8 * 1024 * 1024
+    response = Response(b'{"response":{}}' + b" " * (2 * limit))
     sizes = []
 
     def read(size=-1):
+        assert 0 < size <= 64 * 1024
         sizes.append(size)
         return BytesIO.read(response, size)
 
     response.read = read
     check(lambda *a, **kw: response, "error")
-    assert sizes == [8 * 1024 * 1024 + 1]
+    assert sum(sizes) == limit + 1
+
+
+def test_large_valid_body_under_limit(check):
+    games = [{"appid": n} for n in range(1, 50_001)]
+    body = json.dumps({"response": {"game_count": 50_000, "games": games}}).encode()
+    assert 64 * 1024 < len(body) < 8 * 1024 * 1024
+    result = check(lambda *a, **kw: Response(body), "ok")
+    assert len(result.appids) == 50_000
+
+
+@pytest.mark.parametrize(("step", "status"), [(0, "ok"), (1, "error")])
+def test_total_deadline(check, monkeypatch, step, status):
+    # Serveur au compte-gouttes (un octet par lecture) : chaque lecture respecte le
+    # timeout du socket, mais la durée totale (3 × 3,5 s ici) doit rester bornée.
+    clock = itertools.count(0, step)
+    monkeypatch.setattr(steam_api.time, "monotonic", lambda: next(clock))
+
+    class Drip(Response):
+        def read(self, size=-1):
+            return BytesIO.read(self, 1)
+
+    check(lambda *a, **kw: Drip(b'{"response":{"games":[{"appid":7}]}}'), status)
