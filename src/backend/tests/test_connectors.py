@@ -14,6 +14,7 @@ from zeroloot.connectors import (
     all_connectors,
     epic,
     gog,
+    itch,
     steam,
 )
 
@@ -38,6 +39,7 @@ def test_registry():
         ("epic", "Epic Games Store"),
         ("steam", "Steam"),
         ("gog", "GOG"),
+        ("itch", "itch.io"),
     ]
     for c, fresh in zip(connectors, all_connectors(), strict=True):
         assert c is not fresh
@@ -118,7 +120,8 @@ def test_degraded(code):
 
 
 @pytest.mark.parametrize(
-    "cls", [epic.EpicConnector, steam.SteamConnector, gog.GogConnector]
+    "cls",
+    [epic.EpicConnector, steam.SteamConnector, gog.GogConnector, itch.ItchConnector],
 )
 def test_invalid_and_challenge(cls):
     with pytest.raises(ConnectorDegraded):
@@ -223,3 +226,44 @@ def test_gog_styles_alone_are_not_a_giveaway():
     # La page actuelle embarque les styles .giveaway__image même sans cadeau.
     html = b"<html><style>.giveaway__image img{top:0}</style><body></body></html>"
     assert gog.GogConnector(lambda url: html, Mock()).discover() == []
+
+
+def test_itch_keeps_only_full_discount_on_paid_games():
+    # Extrait du flux réel itch.io du 14/12/2026 : 2 jeux à 100 %, 1 remise
+    # partielle, 1 jeu à 0 %.
+    fetch = fixtures({itch.URL: "itch/on-sale.xml"})
+    offers = itch.ItchConnector(fetch, Mock()).discover()
+    assert [o.title for o in offers] == ["Don't Fix Her Pipes", "Will Glow the Wisp"]
+    first = offers[0]
+    assert first.platform == "itch" and first.kind == "game"
+    assert first.url == "https://deeplookgames.itch.io/dont-fix-her-pipes"
+    assert first.external_id == "deeplookgames.itch.io/dont-fix-her-pipes"
+    assert first.ends_at == datetime(2026, 12, 17, 5, 43, tzinfo=UTC)
+    assert first.image_url.startswith("https://img.itch.zone/")
+
+
+@pytest.mark.parametrize(
+    "link",
+    ["http://a.itch.io/x", "https://evil.example/x", "https://itch.io.evil.tld/x", ""],
+)
+def test_itch_rejects_non_official_links(link):
+    feed = (
+        "<rss><channel><item><plainTitle>X</plainTitle><discountpercent>100"
+        f"</discountpercent><price>$0.00</price><fullPrice>$1.00</fullPrice><link>{link}"
+        "</link></item></channel></rss>"
+    ).encode()
+    assert itch.ItchConnector(lambda url: feed, Mock()).discover() == []
+
+
+def test_itch_free_forever_is_not_an_offer():
+    feed = (
+        b"<rss><channel><item><plainTitle>X</plainTitle><discountpercent>100"
+        b"</discountpercent><price>$0.00</price><fullPrice>$0.00</fullPrice>"
+        b"<link>https://a.itch.io/x</link></item></channel></rss>"
+    )
+    assert itch.ItchConnector(lambda url: feed, Mock()).discover() == []
+
+
+def test_itch_invalid_feed():
+    with pytest.raises(ConnectorError):
+        itch.ItchConnector(lambda url: b"<html>", Mock()).discover()

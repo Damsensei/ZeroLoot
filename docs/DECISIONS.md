@@ -105,3 +105,10 @@ Le déploiement vit dans DMS-PROD (`ANSIBLE/playbooks/docker/projects/zeroloot`,
 - **Hors périmètre** (à venir) : connexion interactive, sessions et cookies de store, MFA, récupération (claim), Epic et GOG (aucune API officielle de possession), Playwright.
 - Raisons : seule source officielle et documentée de possession Steam, aucune dépendance nouvelle, aucun secret exposé, règle produit « une offre détectée est toujours affichée » préservée, prudence (inconnu plutôt que faux négatif).
 - Limites : **rien n'a été validé contre la vraie API Steam** (tests et smoke test contre un faux serveur local) ; une clé Web API personnelle est requise ; pas de rotation de la clé maîtresse.
+
+## D010 — 2026-12-14 — Connecteur itch.io (découverte publique, flux RSS officiel)
+- Source : `https://itch.io/games/on-sale.xml`, flux RSS documenté par itch.io (vérifié le 14/12/2026).
+- Une offre est retenue si `discountpercent` vaut 100 sur un jeu payant (`price` nul, `fullPrice` non nul). Les jeux gratuits en permanence et les remises partielles sont exclus. La date de fin vient de `saleends`.
+- Liens acceptés uniquement en `https://itch.io` ou `https://*.itch.io`. L'identifiant externe est `auteur.itch.io/jeu`.
+- Limite connue : le flux ne liste qu'une partie des soldes (environ 36 entrées, dont 18 à 100 % le 14/12/2026). La découverte itch.io est donc partielle.
+- Parsing XML en bibliothèque standard (`xml.etree`) : réponse plafonnée par `base.read`. Expat récent protège contre l'expansion d'entités.
