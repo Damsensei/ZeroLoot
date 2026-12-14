@@ -27,6 +27,8 @@ export interface SystemInfo {
   data_dir: string;
   data_dir_writable: boolean;
   master_key_configured: boolean;
+  /** Phase 4: secrets (webhooks) can be encrypted. Optional for older backends. */
+  encryption_available?: boolean;
   time: string;
 }
 
@@ -108,3 +110,77 @@ export interface ScanList {
 export interface ScanStarted {
   status: 'started';
 }
+
+// Phase 4 — Discord notifications. The webhook URL is write-only: the API only returns a masked hint.
+
+export type NotificationEvent = 'new_offer' | 'reminder_3d' | 'reminder_1d' | 'reminder_6h' | 'weekly_summary';
+export type NotificationEvents = Record<NotificationEvent, boolean>;
+export type NotificationType = NotificationEvent | 'current_offers' | 'test';
+export type NotificationStatus = 'pending' | 'sent' | 'failed';
+
+export interface NotificationChannel {
+  id: number;
+  name: string;
+  enabled: boolean;
+  webhook_hint: string;
+  events: NotificationEvents;
+  /** Empty = all platforms. */
+  platforms: string[];
+  /** Empty = all kinds. */
+  kinds: OfferKind[];
+  created_at: string;
+  updated_at: string | null;
+  last_sent_at: string | null;
+}
+
+export interface ChannelCreate {
+  name: string;
+  webhook_url: string;
+  enabled?: boolean;
+  events?: NotificationEvents;
+  platforms?: string[];
+  kinds?: OfferKind[];
+}
+
+/** Partial update; `webhook_url` present = replace the stored webhook. */
+export type ChannelUpdate = Partial<ChannelCreate>;
+
+export interface NotificationQueued {
+  notification_id: number;
+}
+
+export interface CurrentOffersQueued extends NotificationQueued {
+  offers: number;
+}
+
+export interface NotificationRecord {
+  id: number;
+  channel_id: number;
+  channel_name: string;
+  type: NotificationType;
+  offer_id: number | null;
+  offer_title: string | null;
+  status: NotificationStatus;
+  attempts: number;
+  created_at: string;
+  sent_at: string | null;
+  next_attempt_at: string | null;
+  error: string | null;
+}
+
+export interface NotificationHistory {
+  items: NotificationRecord[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface NotificationSettings {
+  /** 0 = Monday … 6 = Sunday. */
+  weekly_summary_day: number;
+  weekly_summary_hour: number;
+  timezone: string;
+  encryption_available: boolean;
+}
+
+export type NotificationSettingsUpdate = Pick<NotificationSettings, 'weekly_summary_day' | 'weekly_summary_hour'>;

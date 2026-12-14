@@ -1,4 +1,12 @@
-import type { Offer, Platform, ScanList, ScanRun } from '../api/types';
+import type {
+  NotificationChannel,
+  NotificationRecord,
+  NotificationSettings,
+  Offer,
+  Platform,
+  ScanList,
+  ScanRun,
+} from '../api/types';
 
 /** Fictional test data matching the phase 3 API contract (no real store data). */
 export function makeOffer(overrides: Partial<Offer> = {}): Offer {
@@ -64,4 +72,55 @@ export const PLATFORMS: Platform[] = [
 
 export function scanList(items: ScanRun[], overrides: Partial<ScanList> = {}): ScanList {
   return { items, total: items.length, limit: 10, offset: 0, running: false, ...overrides };
+}
+
+export function makeChannel(overrides: Partial<NotificationChannel> = {}): NotificationChannel {
+  return {
+    id: 1,
+    name: 'Salon jeux',
+    enabled: true,
+    webhook_hint: 'discord.com/api/webhooks/…/••••abcd',
+    events: { new_offer: true, reminder_3d: false, reminder_1d: true, reminder_6h: false, weekly_summary: false },
+    platforms: [],
+    kinds: [],
+    created_at: '2026-12-01T10:00:00Z',
+    updated_at: null,
+    last_sent_at: null,
+    ...overrides,
+  };
+}
+
+export function makeNotification(overrides: Partial<NotificationRecord> = {}): NotificationRecord {
+  return {
+    id: 1,
+    channel_id: 1,
+    channel_name: 'Salon jeux',
+    type: 'new_offer',
+    offer_id: 1,
+    offer_title: 'Jeu Exemple',
+    status: 'sent',
+    attempts: 1,
+    created_at: '2026-12-13T09:00:00Z',
+    sent_at: '2026-12-13T09:00:02Z',
+    next_attempt_at: null,
+    error: null,
+    ...overrides,
+  };
+}
+
+export function makeNotificationSettings(overrides: Partial<NotificationSettings> = {}): NotificationSettings {
+  return {
+    weekly_summary_day: 0,
+    weekly_summary_hour: 9,
+    timezone: 'Europe/Paris',
+    encryption_available: true,
+    ...overrides,
+  };
+}
+
+/** Fake Discord webhook URL built at runtime (random id and token, never a real webhook). */
+export function makeFakeWebhookUrl(host = 'discord.com'): string {
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => String(b % 10)).join('');
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => (b % 36).toString(36)).join('');
+  return ['https:/', host, 'api', 'webhooks', id, token].join('/');
 }

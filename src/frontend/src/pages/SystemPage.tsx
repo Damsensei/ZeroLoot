@@ -74,6 +74,10 @@ function SystemInfoView({ info }: { info: SystemInfo }) {
     ['Dossier de données', info.data_dir],
     ['Dossier de données accessible en écriture', yesNo(info.data_dir_writable)],
     ['Clé maîtresse configurée', yesNo(info.master_key_configured)],
+    [
+      'Chiffrement des secrets disponible',
+      info.encryption_available === undefined ? 'inconnu' : yesNo(info.encryption_available),
+    ],
     ['Heure du serveur', formatTime(info.time)],
   ];
 

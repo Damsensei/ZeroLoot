@@ -521,3 +521,89 @@ input[type='search'] {
 .card:has(> .table) {
   overflow-x: auto;
 }
+
+/* Notifications (settings) */
+h3 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+input[type='url'] {
+  font: inherit;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.small {
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.button-danger {
+  background: var(--error-bg);
+  border-color: var(--error-text);
+  color: var(--error-text);
+  font-weight: 600;
+}
+
+.channel-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.channel-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.channel-item code {
+  word-break: break-all;
+}
+
+.channel-form,
+.confirm,
+.subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.confirm {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  margin-bottom: 0.75rem;
+}
+
+.confirm p {
+  margin: 0;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
