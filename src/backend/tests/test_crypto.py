@@ -92,3 +92,29 @@ def test_file(tmp_path, monkeypatch):
     path.write_bytes(base64.b64encode(os.urandom(32)))
     with pytest.raises(DecryptionError):
         SecretBox.from_env().decrypt(token, **CONTEXT)
+
+
+def test_no_leak():
+    key = os.urandom(32)
+    box = SecretBox(key)
+    assert key.hex() not in repr(box)
+    assert base64.b64encode(key).decode() not in repr(box)
+    clear = secrets.token_urlsafe()
+    with pytest.raises(ValueError) as info:
+        box.encrypt(clear + "\ud800", **CONTEXT)
+    exc = info.value
+    assert exc.__context__ is None and exc.__cause__ is None
+    assert clear not in str(exc) and clear not in repr(exc.args)
+    token = box.encrypt(clear, **CONTEXT)
+    parts = token.split(".")
+    parts[4] = ("A" if parts[4][0] != "A" else "B") + parts[4][1:]
+    with pytest.raises(DecryptionError) as info:
+        box.decrypt(".".join(parts), **CONTEXT)
+    exc = info.value
+    assert exc.__context__ is None and exc.__cause__ is None
+    frame = exc.__traceback__
+    while frame is not None:
+        assert "dek" not in frame.tb_frame.f_locals
+        frame = frame.tb_next
+    with pytest.raises(DecryptionError):
+        box.decrypt(token + ".AAAA", **CONTEXT)

@@ -1,12 +1,16 @@
 import json
 import secrets
+import urllib.request
 from datetime import UTC, datetime, timedelta, timezone
+from email.message import Message
 from io import BytesIO
 from unittest.mock import Mock
 from urllib.error import HTTPError, URLError
+from urllib.response import addinfourl
 
 import pytest
 
+from zeroloot import discord
 from zeroloot.discord import (
     DiscordSender,
     build_payloads,
@@ -172,3 +176,54 @@ def test_headings(offer):
     ]:
         (message,) = build_payloads(kind, [offer], tz=UTC)
         assert label in message["content"]
+
+
+class _FakeHTTPS(urllib.request.HTTPSHandler):
+    """Faux transport : répond 302 vers un autre hôte, sans réseau."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    def https_open(self, req):
+        self.calls.append(req.full_url)
+        headers = Message()
+        headers["Location"] = "https://evil.example/steal"
+        response = addinfourl(BytesIO(b""), headers, req.full_url, 302)
+        response.msg = "Found"
+        return response
+
+
+def test_redirect_not_followed(url, monkeypatch, caplog):
+    assert any(isinstance(h, discord._NoRedirect) for h in discord._OPENER.handlers)
+    fake = _FakeHTTPS()
+    opener = urllib.request.build_opener(discord._NoRedirect, fake)
+    monkeypatch.setattr(discord, "_OPENER", opener)
+    result = DiscordSender().send(url, {"content": "x"})
+    assert fake.calls == [url]
+    assert not result.ok and result.status == 302 and not result.permanent
+    assert url.split("/")[-1] not in repr(result) + caplog.text
+
+
+@pytest.mark.parametrize(
+    "body,headers,retry",
+    [
+        (b"", {"X-RateLimit-Reset-After": "1.5"}, 1.5),
+        (b'{"retry_after":1e300}', {}, discord.MAX_WAIT),
+        (b"", {"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}, None),
+    ],
+)
+def test_rate_limit_fallbacks(url, body, headers, retry):
+    error = HTTPError(url, 429, "Too Many Requests", headers, BytesIO(body))
+    result = DiscordSender(opener=Mock(side_effect=error)).send(url, {})
+    assert result.status == 429 and result.retry_after == retry
+
+
+def test_embed_links_and_naive_dates(offer):
+    offer["ends_at"] = datetime(2026, 12, 15, 16)
+    embed = offer_embed(offer, tz=timezone(timedelta(hours=1)))
+    assert "à 17:00" in embed["description"]
+    for bad in ["javascript:alert(1)", "/relative", "https://x y", "x" * 3000, None]:
+        offer.update(url=bad, image_url=bad)
+        embed = offer_embed(offer, tz=UTC)
+        assert "url" not in embed and "image" not in embed
