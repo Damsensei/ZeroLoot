@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { ChannelCreate, ChannelUpdate, NotificationChannel, NotificationSettings } from '../api/types';
 import { Badge } from '../components/Badge';
+import { ConfirmPanel } from '../components/ConfirmPanel';
 import { errorMessage } from '../components/errors';
 import { formatDateTime } from '../format/time';
 import { ChannelForm, type PlatformOption } from '../notifications/ChannelForm';
@@ -273,36 +274,6 @@ export function NotificationsSection() {
       )}
 
       <NotificationHistory refreshKey={historyKey} />
-    </div>
-  );
-}
-
-interface ConfirmPanelProps {
-  message: string;
-  confirmLabel: string;
-  danger: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}
-
-/** Inline confirmation; focus goes to the safe choice (cancel). */
-function ConfirmPanel({ message, confirmLabel, danger, onConfirm, onCancel }: ConfirmPanelProps) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    cancelRef.current?.focus();
-  }, [message]);
-
-  return (
-    <div role="alertdialog" aria-label="Confirmation" aria-describedby="notif-confirm-message" className="confirm">
-      <p id="notif-confirm-message">{message}</p>
-      <div className="actions">
-        <button type="button" className={`button ${danger ? 'button-danger' : 'button-primary'}`} onClick={onConfirm}>
-          {confirmLabel}
-        </button>
-        <button ref={cancelRef} type="button" className="button" onClick={onCancel}>
-          Annuler
-        </button>
-      </div>
     </div>
   );
 }

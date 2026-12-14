@@ -1,8 +1,16 @@
 import { useEffect, useId, useMemo, useState } from 'react';
+import { aggregateOwnership, isOwnedByAll, offerAccountOwnership, ownershipTooltip } from '../accounts/ownership';
 import { api } from '../api/client';
 import type { Offer, OfferFilters, OfferKind, OfferStatusFilter, Platform } from '../api/types';
 import { Badge } from '../components/Badge';
-import { CONNECTOR_STATE_LABELS, KIND_LABELS, OFFER_STATUS_LABELS, toneOf } from '../components/labels';
+import {
+  CONNECTOR_STATE_LABELS,
+  KIND_LABELS,
+  OFFER_STATUS_LABELS,
+  OWNERSHIP_STATUS_LABELS,
+  OWNERSHIP_STATUS_TONES,
+  toneOf,
+} from '../components/labels';
 import { errorMessage } from '../components/errors';
 import { useNow } from '../components/useNow';
 import { offerCountdown } from '../format/time';
@@ -28,6 +36,7 @@ export function OffersPage() {
   const [platform, setPlatform] = useState('');
   const [kind, setKind] = useState<OfferKind | ''>('');
   const [search, setSearch] = useState('');
+  const [hideOwned, setHideOwned] = useState(false);
   const [query, setQuery] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
@@ -73,6 +82,10 @@ export function OffersPage() {
   const platformNames = useMemo(() => new Map(platforms.map((p) => [p.slug, p.name])), [platforms]);
   const troubled = platforms.filter((p) => p.enabled && (p.state === 'degraded' || p.state === 'error'));
   const filtered = Boolean(platform || kind || query) || status !== 'current';
+  // Client-side only: offers owned by every account are hidden; not owned / unknown ones stay visible.
+  const items = result?.kind === 'ready' ? result.items : [];
+  const visible = hideOwned ? items.filter((offer) => !isOwnedByAll(offer)) : items;
+  const hiddenCount = items.length - visible.length;
 
   return (
     <section aria-labelledby="offers-title">
@@ -118,6 +131,10 @@ export function OffersPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <label className="radio">
+          <input type="checkbox" checked={hideOwned} onChange={(e) => setHideOwned(e.target.checked)} />
+          Masquer les offres possédées
+        </label>
       </form>
 
       {troubled.length > 0 && (
@@ -145,8 +162,12 @@ export function OffersPage() {
         <>
           <p className="muted" aria-live="polite">
             {result.total} offre{result.total > 1 ? 's' : ''}
+            {hiddenCount > 0 &&
+              ` (${hiddenCount} masquée${hiddenCount > 1 ? 's' : ''} car déjà possédée${hiddenCount > 1 ? 's' : ''})`}
           </p>
-          {result.items.length === 0 ? (
+          {result.items.length > 0 && visible.length === 0 ? (
+            <div className="card empty">Toutes ces offres sont déjà possédées par vos comptes.</div>
+          ) : result.items.length === 0 ? (
             <div className="card empty">
               {filtered
                 ? 'Aucune offre ne correspond à ces filtres.'
@@ -154,7 +175,7 @@ export function OffersPage() {
             </div>
           ) : (
             <ul className="offer-grid" aria-label="Offres gratuites détectées">
-              {result.items.map((offer) => (
+              {visible.map((offer) => (
                 <li key={offer.id}>
                   <OfferCard offer={offer} now={now} platformNames={platformNames} />
                 </li>
@@ -175,6 +196,8 @@ interface OfferCardProps {
 
 export function OfferCard({ offer, now, platformNames }: OfferCardProps) {
   const titleId = useId();
+  const accountOwnership = offerAccountOwnership(offer);
+  const owned = aggregateOwnership(accountOwnership);
   const deadline = offer.status === 'upcoming' ? offer.starts_at : offer.ends_at;
   return (
     <article className="card offer-card" aria-labelledby={titleId}>
@@ -190,6 +213,11 @@ export function OfferCard({ offer, now, platformNames }: OfferCardProps) {
           {offer.ownership === 'subscription' && (
             <Badge tone="warning" title="Accès lié à un abonnement, pas une licence permanente">
               Abonnement
+            </Badge>
+          )}
+          {owned && (
+            <Badge tone={OWNERSHIP_STATUS_TONES[owned]} title={ownershipTooltip(accountOwnership)}>
+              {OWNERSHIP_STATUS_LABELS[owned]}
             </Badge>
           )}
           {offer.license_platform && offer.license_platform !== offer.platform && (

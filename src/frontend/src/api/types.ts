@@ -55,6 +55,8 @@ export interface Offer {
   first_seen_at: string;
   last_seen_at: string;
   status: OfferStatus;
+  /** Phase 5: per-account ownership (empty when no account). Distinct from `ownership` (licence type). */
+  account_ownership?: AccountOwnership[];
 }
 
 export interface OfferList {
@@ -184,3 +186,50 @@ export interface NotificationSettings {
 }
 
 export type NotificationSettingsUpdate = Pick<NotificationSettings, 'weekly_summary_day' | 'weekly_summary_hour'>;
+
+// Phase 5 — platform accounts and Steam ownership. The Web API key is write-only: only a masked hint is returned.
+
+export type AccountPlatform = 'steam';
+export type AccountState = 'ok' | 'error' | 'unknown';
+export type OwnershipStatus = 'owned' | 'not_owned' | 'unknown';
+
+export interface Account {
+  id: number;
+  platform: AccountPlatform;
+  label: string;
+  steam_id: string;
+  key_hint: string;
+  enabled: boolean;
+  state: AccountState;
+  message: string | null;
+  last_checked_at: string | null;
+  created_at: string;
+}
+
+export interface AccountCreate {
+  platform: AccountPlatform;
+  label: string;
+  /** SteamID64 (17 digits) or https://steamcommunity.com/profiles/<steamid64>. */
+  steam_id: string;
+  api_key: string;
+  enabled?: boolean;
+}
+
+/** Partial update; `api_key` present = replace the stored key. */
+export type AccountUpdate = Partial<Pick<AccountCreate, 'label' | 'enabled' | 'steam_id' | 'api_key'>>;
+
+export interface AccountCheckQueued {
+  status: 'queued';
+}
+
+export interface AccountSettings {
+  notify_skip_owned: boolean;
+}
+
+/** Ownership of one offer for one account. */
+export interface AccountOwnership {
+  account_id: number;
+  account_label: string;
+  status: OwnershipStatus;
+  checked_at: string | null;
+}

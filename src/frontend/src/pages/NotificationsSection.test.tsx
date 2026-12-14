@@ -27,6 +27,7 @@ function routes(overrides: Routes = {}, channels: NotificationChannel[] = [makeC
       [`GET ${N}/channels`]: { status: 200, body: channels },
       [`GET ${N}/settings`]: { status: 200, body: makeNotificationSettings() },
       [`GET ${N}/history`]: { status: 200, body: history() },
+      'GET /api/v1/accounts': { status: 200, body: [] },
     },
     overrides,
   );

@@ -1,4 +1,6 @@
 import type {
+  Account,
+  AccountOwnership,
   NotificationChannel,
   NotificationRecord,
   NotificationSettings,
@@ -26,6 +28,7 @@ export function makeOffer(overrides: Partial<Offer> = {}): Offer {
     first_seen_at: '2026-12-10T16:05:00Z',
     last_seen_at: '2026-12-13T10:00:00Z',
     status: 'active',
+    account_ownership: [],
     ...overrides,
   };
 }
@@ -123,4 +126,43 @@ export function makeFakeWebhookUrl(host = 'discord.com'): string {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => String(b % 10)).join('');
   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => (b % 36).toString(36)).join('');
   return ['https:/', host, 'api', 'webhooks', id, token].join('/');
+}
+
+/** Fictional Steam account (masked key hint only, as returned by the API). */
+export function makeAccount(overrides: Partial<Account> = {}): Account {
+  return {
+    id: 1,
+    platform: 'steam',
+    label: 'Compte principal',
+    steam_id: '76500000000000001',
+    key_hint: '••••AB12',
+    enabled: true,
+    state: 'ok',
+    message: null,
+    last_checked_at: '2026-12-13T09:01:00Z',
+    created_at: '2026-12-01T10:00:00Z',
+    ...overrides,
+  };
+}
+
+export function makeAccountOwnership(overrides: Partial<AccountOwnership> = {}): AccountOwnership {
+  return {
+    account_id: 1,
+    account_label: 'Compte principal',
+    status: 'unknown',
+    checked_at: '2026-12-13T09:01:00Z',
+    ...overrides,
+  };
+}
+
+/** Fake Steam Web API key generated at runtime (32 random hex characters, never a real key). */
+export function makeFakeSteamApiKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+}
+
+/** Fake SteamID64 generated at runtime (17 digits). */
+export function makeFakeSteamId(): string {
+  return `765${Array.from(crypto.getRandomValues(new Uint8Array(14)), (b) => String(b % 10)).join('')}`;
 }
