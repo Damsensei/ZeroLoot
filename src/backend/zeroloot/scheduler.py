@@ -85,6 +85,14 @@ class Scanner:
                 await self.scan_one(connector, trigger)
             except Exception as exc:  # noqa: BLE001 - base indisponible, etc.
                 log.error("Scan %s : %s", connector.slug, type(exc).__name__)
+        # Notifications : une offre détectée reste annoncée quel que soit l'état
+        # des connecteurs (D008).
+        notifier = getattr(self.state, "notifier", None)
+        if notifier is not None:
+            try:
+                await notifier.after_scan()
+            except Exception as exc:  # noqa: BLE001
+                log.error("Notifications après scan : %s", type(exc).__name__)
 
     async def scan_one(self, connector: Connector, trigger: str) -> None:
         started = self.now()

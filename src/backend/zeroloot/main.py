@@ -12,8 +12,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from .auth import current_user, router
 from .config import Settings
 from .connectors import all_connectors
+from .crypto import encryption_available
 from .db import database
-from .routers import offers, platforms, scans
+from .discord import DiscordSender
+from .notifier import Notifier
+from .routers import notifications, offers, platforms, scans
 from .scheduler import Scanner
 from .store import sync_platforms, utcnow
 
@@ -23,6 +26,18 @@ JSON_ONLY = {
     "/api/v1/auth/logout",
     "/api/v1/scans",
 }
+# Toute écriture sous ce préfixe exige un corps JSON (protection CSRF de base).
+JSON_PREFIXES = ("/api/v1/notifications",)
+JSON_METHODS = {"POST", "PUT", "DELETE", "PATCH"}
+
+
+def json_required(request: Request) -> bool:
+    path = request.url.path.rstrip("/")
+    if request.method == "POST" and path in JSON_ONLY:
+        return True
+    return request.method in JSON_METHODS and any(
+        path == prefix or path.startswith(prefix + "/") for prefix in JSON_PREFIXES
+    )
 
 
 @asynccontextmanager
@@ -34,18 +49,23 @@ async def lifespan(app: FastAPI):
     app.state.connectors = all_connectors()
     with app.state.db.begin() as conn:
         sync_platforms(conn, app.state.connectors)
+    # Client Discord remplaçable dans les tests (aucun réseau).
+    app.state.discord_sender = DiscordSender()
+    app.state.notifier = Notifier(app.state)
     app.state.scanner = Scanner(app.state)
     try:
+        await app.state.notifier.startup()
         await app.state.scanner.startup()
         yield
     finally:
         await app.state.scanner.shutdown()
+        await app.state.notifier.shutdown()
         app.state.db.dispose()
 
 
 app = FastAPI(title="ZeroLoot", version="0.1.0", lifespan=lifespan)
 app.include_router(router)
-for module in (offers, platforms, scans):
+for module in (offers, platforms, scans, notifications):
     app.include_router(module.router)
 
 
@@ -57,7 +77,7 @@ async def invalid_request(request, error):
 
 @app.middleware("http")
 async def require_json(request: Request, call_next):
-    if request.method == "POST" and request.url.path.rstrip("/") in JSON_ONLY:
+    if json_required(request):
         media = request.headers.get("content-type", "").partition(";")[0]
         if media.strip().lower() != "application/json":
             response = JSONResponse({"detail": "JSON requis"}, status_code=415)
@@ -101,6 +121,7 @@ def system_info(request: Request):
             "data_dir": str(settings.data),
             "data_dir_writable": os.access(settings.data, os.W_OK),
             "master_key_configured": settings.key_valid,
+            "encryption_available": encryption_available(),
             "time": datetime.now(UTC),
         }
 

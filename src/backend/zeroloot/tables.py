@@ -89,6 +89,7 @@ notification_channels = Table(
     Column("created_at", DateTime, nullable=False),
     Column("updated_at", DateTime),
     Column("last_sent_at", DateTime),
+    sqlite_autoincrement=True,
 )
 
 notifications = Table(
