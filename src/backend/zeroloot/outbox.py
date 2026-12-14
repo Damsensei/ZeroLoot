@@ -10,6 +10,9 @@ Règles :
   cours passe par `queue_current_offers` (un seul message récapitulatif) ;
 - une offre est notifiable quel que soit l'état du connecteur ou de la
   plateforme : seuls comptent sa période et sa présence au dernier scan réussi ;
+- réglage `notify_skip_owned` (clé `ownership`, actif par défaut) : annonces et
+  rappels ignorent une offre possédée par tous les comptes activés de sa
+  plateforme ; envoi manuel et résumé hebdomadaire inchangés (D009) ;
 - la déduplication repose sur la contrainte UNIQUE (channel_id, dedup_key) ;
   `purge` ne supprime donc jamais la clé d'une offre qui peut encore être
   annoncée ;
@@ -26,6 +29,7 @@ from uuid import uuid4
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from .ownership import skipped_offers
 from .store import aware, last_ok_scans, offer_status
 from .tables import notification_channels, notifications, offers, platforms, settings
 
@@ -207,7 +211,11 @@ def queue_new_offers(conn, now: datetime) -> int:
     if not channels:
         return 0
     count = 0
+    skipped = skipped_offers(conn)
     for row in live_offers(conn, now):
+        # Possédée par tous les comptes de la plateforme : pas d'annonce (D009).
+        if row.id in skipped:
+            continue
         data = snapshot(row)
         for chan in channels:
             # Anti-inondation : rien de ce qui était connu à la création du canal.
@@ -240,8 +248,9 @@ def queue_reminders(conn, now: datetime) -> int:
     if not channels:
         return 0
     count = 0
+    skipped = skipped_offers(conn)
     for row in live_offers(conn, now):
-        if row.ends_at is None:
+        if row.ends_at is None or row.id in skipped:
             continue
         kind = reminder_type(row.ends_at - now)
         if kind is None:

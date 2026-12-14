@@ -115,3 +115,43 @@ notifications = Table(
     Column("error", Text),
     UniqueConstraint("channel_id", "dedup_key"),
 )
+
+platform_accounts = Table(
+    "platform_accounts",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("platform", Text, nullable=False, default="steam"),
+    Column("label", Text, nullable=False),
+    # SteamID64 (identifiant public) ; jamais journalisé en entier.
+    Column("public_id", Text, nullable=False),
+    # Jeton v1 de zeroloot.crypto (voir migration 0004) ; jamais la clé en clair.
+    Column("secret", Text, nullable=False),
+    Column("enabled", Boolean, nullable=False, default=True),
+    Column("last_checked_at", DateTime),
+    Column("state", Text, nullable=False, default="unknown"),
+    Column("message", Text),
+    Column("created_at", DateTime, nullable=False),
+    Column("updated_at", DateTime),
+    sqlite_autoincrement=True,
+)
+
+# Table SQL `ownership` : possession d'une offre par un compte. Nom Python
+# distinct de la colonne `offers.ownership` (permanent | subscription).
+account_ownership = Table(
+    "ownership",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column(
+        "account_id",
+        Integer,
+        ForeignKey("platform_accounts.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "offer_id", Integer, ForeignKey("offers.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("external_id", Text, nullable=False),
+    Column("status", Text, nullable=False, default="unknown"),
+    Column("checked_at", DateTime, nullable=False),
+    UniqueConstraint("account_id", "offer_id"),
+)

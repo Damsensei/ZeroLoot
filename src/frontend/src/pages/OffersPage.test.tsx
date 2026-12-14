@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Offer } from '../api/types';
-import { PLATFORMS, makeOffer } from '../test/fixtures';
+import { PLATFORMS, makeAccountOwnership, makeOffer } from '../test/fixtures';
 import { STATUS_AUTHENTICATED, mockFetch, renderApp } from '../test/utils';
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
@@ -136,5 +136,87 @@ describe('OffersPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Base indisponible');
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(await screen.findByRole('heading', { name: 'Aventure Libre' })).toBeInTheDocument();
+  });
+
+  describe('ownership', () => {
+    const own = (status: 'owned' | 'not_owned' | 'unknown', id = 1, label = 'Compte principal') =>
+      makeAccountOwnership({ account_id: id, account_label: label, status });
+    const OWNED_OFFERS: Offer[] = [
+      makeOffer({ id: 1, title: 'Déjà Possédé', account_ownership: [own('owned'), own('owned', 2, 'Second')] }),
+      makeOffer({ id: 2, title: 'Pas Possédé', account_ownership: [own('owned'), own('not_owned', 2, 'Second')] }),
+      makeOffer({
+        id: 3,
+        title: 'Possession Inconnue',
+        kind: 'dlc',
+        account_ownership: [own('owned'), own('unknown', 2, 'Second')],
+      }),
+      makeOffer({ id: 4, title: 'Sans Compte', account_ownership: [] }),
+    ];
+    const card = (title: string) => screen.getByRole('article', { name: title });
+
+    it('shows an aggregated badge with a per-account tooltip, none without account', async () => {
+      setup(OWNED_OFFERS);
+      renderApp('/offers');
+      await screen.findByRole('list', { name: 'Offres gratuites détectées' });
+
+      expect(within(card('Déjà Possédé')).getByText('Possédé')).toHaveAttribute(
+        'title',
+        'Compte principal : Possédé · Second : Possédé',
+      );
+      expect(within(card('Pas Possédé')).getByText('Non possédé')).toHaveAttribute(
+        'title',
+        'Compte principal : Possédé · Second : Non possédé',
+      );
+      expect(within(card('Possession Inconnue')).getByText('Inconnu')).toHaveAttribute(
+        'title',
+        'Compte principal : Possédé · Second : Inconnu',
+      );
+      const none = within(card('Sans Compte'));
+      expect(none.queryByText('Possédé')).toBeNull();
+      expect(none.queryByText('Non possédé')).toBeNull();
+      expect(none.queryByText('Inconnu')).toBeNull();
+    });
+
+    it('shows no ownership badge when account_ownership is absent (older backend)', async () => {
+      const legacy = makeOffer({ title: 'Ancien Backend', ownership: 'subscription' });
+      delete legacy.account_ownership;
+      setup([legacy]);
+      renderApp('/offers');
+      await screen.findByRole('list', { name: 'Offres gratuites détectées' });
+      const c = within(card('Ancien Backend'));
+      expect(c.getByText('Abonnement')).toBeInTheDocument();
+      expect(c.queryByText('Possédé')).toBeNull();
+      expect(c.queryByText('Non possédé')).toBeNull();
+      expect(c.queryByText('Inconnu')).toBeNull();
+    });
+
+    it('hides offers owned by all accounts when the filter is checked, without a new request', async () => {
+      const { urls } = setup(OWNED_OFFERS);
+      const user = userEvent.setup();
+      renderApp('/offers');
+      const list = await screen.findByRole('list', { name: 'Offres gratuites détectées' });
+      expect(within(list).getAllByRole('article')).toHaveLength(4);
+      const requests = urls.length;
+
+      await user.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées' }));
+      expect(within(list).getAllByRole('article')).toHaveLength(3);
+      expect(screen.queryByRole('heading', { name: 'Déjà Possédé' })).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Pas Possédé' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Possession Inconnue' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Sans Compte' })).toBeInTheDocument();
+      expect(screen.getByText(/1 masquée car déjà possédée/)).toBeInTheDocument();
+      expect(urls).toHaveLength(requests);
+
+      await user.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées' }));
+      expect(within(list).getAllByRole('article')).toHaveLength(4);
+    });
+
+    it('explains when every offer is hidden because already owned', async () => {
+      setup([OWNED_OFFERS[0]]);
+      renderApp('/offers');
+      await screen.findByRole('list', { name: 'Offres gratuites détectées' });
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées' }));
+      expect(screen.getByText('Toutes ces offres sont déjà possédées par vos comptes.')).toBeInTheDocument();
+    });
   });
 });
