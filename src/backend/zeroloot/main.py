@@ -1,3 +1,4 @@
+import asyncio
 import os
 import platform
 from contextlib import asynccontextmanager
@@ -16,8 +17,9 @@ from .crypto import encryption_available
 from .db import database
 from .discord import DiscordSender
 from .notifier import Notifier
-from .routers import notifications, offers, platforms, scans
+from .routers import accounts, notifications, offers, platforms, scans
 from .scheduler import Scanner
+from .steam_api import SteamApiClient
 from .store import sync_platforms, utcnow
 
 JSON_ONLY = {
@@ -27,7 +29,7 @@ JSON_ONLY = {
     "/api/v1/scans",
 }
 # Toute écriture sous ce préfixe exige un corps JSON (protection CSRF de base).
-JSON_PREFIXES = ("/api/v1/notifications",)
+JSON_PREFIXES = ("/api/v1/notifications", "/api/v1/accounts")
 JSON_METHODS = {"POST", "PUT", "DELETE", "PATCH"}
 
 
@@ -52,6 +54,9 @@ async def lifespan(app: FastAPI):
     # Client Discord remplaçable dans les tests (aucun réseau).
     app.state.discord_sender = DiscordSender()
     app.state.notifier = Notifier(app.state)
+    # Client Steam officiel remplaçable dans les tests (aucun réseau).
+    app.state.steam_client = SteamApiClient()
+    app.state.ownership_lock = asyncio.Lock()
     app.state.scanner = Scanner(app.state)
     try:
         await app.state.notifier.startup()
@@ -65,7 +70,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ZeroLoot", version="0.1.0", lifespan=lifespan)
 app.include_router(router)
-for module in (offers, platforms, scans, notifications):
+for module in (offers, platforms, scans, notifications, accounts):
     app.include_router(module.router)
 
 

@@ -3,6 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from ..ownership import offer_ownership
 from ..store import load_offers
 from . import authenticated
 
@@ -26,6 +27,10 @@ def list_offers(
     needle = (q or "").strip().casefold()
     with request.app.state.db.connect() as conn:
         items = load_offers(conn, request.app.state.clock(), platform, kind)
+        statuses = offer_ownership(conn)
+    # Possession par compte (D009) ; `ownership` (permanent|subscription) intact.
+    for item in items:
+        item["account_ownership"] = statuses.get(item["id"], [])
     items = [
         item
         for item in items

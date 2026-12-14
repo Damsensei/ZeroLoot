@@ -87,7 +87,7 @@ def test_auth(client, credentials):
     assert info.status_code == 200
     assert info.json()["database"] == {
         "engine": "sqlite",
-        "revision": "0003",
+        "revision": "0004",
         "journal_mode": "wal",
     }
     assert not info.json()["master_key_configured"]

@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, insert, select, update
 
 from .connectors import Connector, ConnectorDegraded, ConnectorError
+from .ownership import check_accounts
 from .store import short, sync_platforms, upsert_offers
 from .tables import platforms, scan_runs
 
@@ -85,6 +86,12 @@ class Scanner:
                 await self.scan_one(connector, trigger)
             except Exception as exc:  # noqa: BLE001 - base indisponible, etc.
                 log.error("Scan %s : %s", connector.slug, type(exc).__name__)
+        # Possession (comptes Steam) avant les annonces, pour ne pas notifier une
+        # offre déjà possédée ; un échec n'empêche jamais les notifications.
+        try:
+            await check_accounts(self.state)
+        except Exception as exc:  # noqa: BLE001
+            log.error("Vérification de possession : %s", type(exc).__name__)
         # Notifications : une offre détectée reste annoncée quel que soit l'état
         # des connecteurs (D008).
         notifier = getattr(self.state, "notifier", None)

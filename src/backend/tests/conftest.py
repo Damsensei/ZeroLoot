@@ -13,3 +13,7 @@ def sandbox(monkeypatch):
         pytest.fail("Accès réseau interdit")
 
     monkeypatch.setattr(urllib.request, "urlopen", forbidden)
+    # Les clients Steam et Discord passent par build_opener : la garde porte
+    # sur les handlers réseau eux-mêmes (un test peut les remplacer).
+    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", forbidden)
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", forbidden)
