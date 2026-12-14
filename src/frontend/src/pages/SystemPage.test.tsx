@@ -13,6 +13,7 @@ const INFO: SystemInfo = {
   data_dir: '/data',
   data_dir_writable: true,
   master_key_configured: false,
+  encryption_available: false,
   time: '2026-12-13T10:00:00+00:00',
 };
 
@@ -53,6 +54,7 @@ describe('SystemPage', () => {
     expect(valueOf('Dossier de données')).toBe('/data');
     expect(valueOf('Dossier de données accessible en écriture')).toBe('Oui');
     expect(valueOf('Clé maîtresse configurée')).toBe('Non');
+    expect(valueOf('Chiffrement des secrets disponible')).toBe('Non');
     expect(valueOf('Heure du serveur')).toBe(new Date(INFO.time).toLocaleString('fr-FR'));
   });
 

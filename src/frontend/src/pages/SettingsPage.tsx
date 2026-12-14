@@ -1,5 +1,6 @@
 import { useTheme } from '../theme/ThemeContext';
 import type { ThemePreference } from '../theme/theme';
+import { NotificationsSection } from './NotificationsSection';
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: 'light', label: 'Clair' },
@@ -37,10 +38,7 @@ export function SettingsPage() {
         <h2>Plateformes</h2>
         <p className="muted">La configuration des plateformes arrivera dans une prochaine phase.</p>
       </div>
-      <div className="card">
-        <h2>Notifications</h2>
-        <p className="muted">Les canaux de notification arriveront dans une prochaine phase.</p>
-      </div>
+      <NotificationsSection />
     </section>
   );
 }

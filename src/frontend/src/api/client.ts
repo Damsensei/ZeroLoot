@@ -1,7 +1,15 @@
 import type {
   AuthStatus,
   AuthUser,
+  ChannelCreate,
+  ChannelUpdate,
   Credentials,
+  CurrentOffersQueued,
+  NotificationChannel,
+  NotificationHistory,
+  NotificationQueued,
+  NotificationSettings,
+  NotificationSettingsUpdate,
   OfferFilters,
   OfferList,
   PlatformList,
@@ -9,6 +17,8 @@ import type {
   ScanStarted,
   SystemInfo,
 } from './types';
+
+const NOTIFICATIONS = '/api/v1/notifications';
 
 /** Error raised for any non-2xx response or network failure (status 0). */
 export class ApiError extends Error {
@@ -128,6 +138,24 @@ export const api = {
   getScans: (limit = 20, offset = 0) =>
     request<ScanList>(`/api/v1/scans?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`),
   startScan: () => request<ScanStarted>('/api/v1/scans', { method: 'POST', body: {} }),
+  getChannels: () => request<NotificationChannel[]>(`${NOTIFICATIONS}/channels`),
+  createChannel: (body: ChannelCreate) =>
+    request<NotificationChannel>(`${NOTIFICATIONS}/channels`, { method: 'POST', body }),
+  updateChannel: (id: number, body: ChannelUpdate) =>
+    request<NotificationChannel>(`${NOTIFICATIONS}/channels/${id}`, { method: 'PUT', body }),
+  deleteChannel: (id: number) => request<void>(`${NOTIFICATIONS}/channels/${id}`, { method: 'DELETE', body: {} }),
+  testChannel: (id: number) =>
+    request<NotificationQueued>(`${NOTIFICATIONS}/channels/${id}/test`, { method: 'POST', body: {} }),
+  sendCurrentOffers: (id: number) =>
+    request<CurrentOffersQueued>(`${NOTIFICATIONS}/channels/${id}/send-current`, { method: 'POST', body: {} }),
+  getNotificationHistory: (page = 1, pageSize = 20, channelId?: number) => {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (channelId !== undefined) params.set('channel_id', String(channelId));
+    return request<NotificationHistory>(`${NOTIFICATIONS}/history?${params}`);
+  },
+  getNotificationSettings: () => request<NotificationSettings>(`${NOTIFICATIONS}/settings`),
+  updateNotificationSettings: (body: NotificationSettingsUpdate) =>
+    request<NotificationSettings>(`${NOTIFICATIONS}/settings`, { method: 'PUT', body }),
 };
 
 /** Builds the offers query string; empty filters are omitted, results always sorted by end date. */
