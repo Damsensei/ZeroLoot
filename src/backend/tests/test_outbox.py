@@ -365,8 +365,7 @@ def test_purge_keeps_live_dedup_keys(conn):
     outbox.queue_test(conn, channel, at(-400))
     outbox.reserve(conn, at(-400))
     outbox.mark_sent(conn, [row.id for row in rows(conn)], at(-400))
-    assert outbox.purge(conn, T0) == 2  # test + annonce de l'offre terminée
-    assert [row.offer_id for row in rows(conn)] == [live]
-    # La clé conservée empêche une seconde annonce de l'offre encore active.
+    assert outbox.purge(conn, T0) == 1  # test uniquement
+    assert {row.offer_id for row in rows(conn)} == {live, ended}
+    conn.execute(update(offers).where(offers.c.id == ended).values(ends_at=at(24)))
     assert outbox.queue_new_offers(conn, T0) == 0
-    assert ended not in [row.offer_id for row in rows(conn)]

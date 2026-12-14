@@ -522,7 +522,13 @@ def mark_retry(
 
 
 def mark_failed(
-    conn, ids: list[int], code: str, now: datetime, status: int | None = None
+    conn,
+    ids: list[int],
+    code: str,
+    now: datetime,
+    status: int | None = None,
+    *,
+    attempted: bool = True,
 ) -> None:
     """Échec définitif (webhook supprimé, requête refusée, webhook illisible…)."""
     if not ids:
@@ -532,7 +538,7 @@ def mark_failed(
         .where(*_reserved(ids))
         .values(
             status="failed",
-            attempts=notifications.c.attempts + 1,
+            attempts=notifications.c.attempts + int(attempted),
             error=error_message(code, status),
             updated_at=now,
             next_attempt_at=None,
@@ -564,6 +570,23 @@ def mark_progress(conn, id: int, parts: int, now: datetime) -> None:
             .where(*_reserved([id]))
             .values(content={**content, "sent_parts": parts}, updated_at=now)
         )
+
+
+def reminder_error(conn, row, now: datetime) -> str | None:
+    """Revérifie un rappel réservé après les autres envois du lot."""
+    offer = conn.execute(
+        select(offers, platforms.c.slug.label("platform_slug"))
+        .join(platforms, platforms.c.id == offers.c.platform_id)
+        .where(offers.c.id == row.offer_id)
+    ).one_or_none()
+    if offer is None or not is_live(
+        offer, now, last_ok_scans(conn).get(offer.platform_slug)
+    ):
+        return "stale"
+    end = aware(offer.ends_at)
+    if row.content.get("ends_at") != (end.isoformat() if end else None):
+        return "ends_changed"
+    return None
 
 
 def _fail_pending(conn, ids: list[int], code: str, now: datetime) -> None:
@@ -623,12 +646,8 @@ def purge(conn, before: datetime) -> int:
     """Supprime l'historique terminé (envoyé ou échoué) antérieur à `before`.
 
     Les annonces et rappels liés à une offre servent aussi de clés de
-    déduplication : ils ne sont supprimés que si l'offre n'existe plus ou si sa
-    date de fin est antérieure à `before` (elle ne peut plus être réannoncée).
-    Une offre sans date de fin garde donc ses clés.
+    déduplication tant que l'offre existe : un scan peut repousser sa date de fin.
     """
-    finished = offers.c.ends_at.is_not(None) & (offers.c.ends_at < before)
-    removable_offer = select(offers.c.id).where(finished)
     result = conn.execute(
         delete(notifications).where(
             notifications.c.status.in_(("sent", "failed")),
@@ -636,7 +655,6 @@ def purge(conn, before: datetime) -> int:
             or_(
                 notifications.c.type.not_in(OFFER_BOUND),
                 notifications.c.offer_id.is_(None),
-                notifications.c.offer_id.in_(removable_offer),
             ),
         )
     )
