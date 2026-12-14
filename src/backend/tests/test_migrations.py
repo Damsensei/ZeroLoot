@@ -58,7 +58,7 @@ def test_upgrade_downgrade(tmp_path):
         assert "scan_runs" in inspect(engine).get_table_names()
         with engine.begin() as conn:
             assert (
-                conn.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
+                conn.scalar(text("SELECT version_num FROM alembic_version")) == "0004"
             )
             seen = conn.execute(text("SELECT first_seen_at, last_seen_at FROM offers"))
             first, last = seen.one()
@@ -84,7 +84,7 @@ def version(engine):
 def test_notifications_migration(tmp_path):
     engine = database(tmp_path)
     try:
-        assert version(engine) == "0003"
+        assert version(engine) == "0004"
         tables = set(inspect(engine).get_table_names())
         assert {"notification_channels", "notifications"} <= tables
         assert {"webhook_encrypted", "webhook_hint", "notify_reminder_6h"} <= columns(
@@ -120,7 +120,7 @@ def test_notifications_migration(tmp_path):
             assert conn.scalar(text("SELECT count(*) FROM settings")) == 0
 
         migrate(engine, command.upgrade, "head")
-        assert version(engine) == "0003"
+        assert version(engine) == "0004"
         assert "notifications" in inspect(engine).get_table_names()
     finally:
         engine.dispose()
