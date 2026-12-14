@@ -3,7 +3,7 @@ import math
 import re
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, tzinfo
+from datetime import UTC, datetime, tzinfo
 from urllib.error import HTTPError, URLError
 
 _WEBHOOK = re.compile(
@@ -52,6 +52,9 @@ class SendResult:
     error: str | None = None
 
 
+MAX_WAIT = 24 * 3600.0
+
+
 def _seconds(value) -> float | None:
     if isinstance(value, bool):
         return None
@@ -59,7 +62,19 @@ def _seconds(value) -> float | None:
         delay = float(value)
     except (ValueError, TypeError, OverflowError):
         return None
-    return delay if math.isfinite(delay) and delay >= 0 else None
+    # Plafonné : une valeur démesurée ferait déborder timedelta côté planificateur.
+    return min(delay, MAX_WAIT) if math.isfinite(delay) and delay >= 0 else None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse toute redirection : l'URL du webhook (jeton compris) ne quitte pas Discord
+    et un 3xx n'est jamais pris pour un envoi réussi."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def _result(response) -> SendResult:
@@ -80,7 +95,11 @@ def _result(response) -> SendResult:
                     retry = delay
         except (ValueError, OSError, RecursionError):
             pass
+        if retry is None:
+            retry = _seconds(headers.get("x-ratelimit-reset-after"))
         error = "Limite de débit Discord (429)"
+    elif 300 <= status < 400:
+        error = f"Redirection refusée ({status})"
     else:
         error = f"Discord a refusé le webhook ({status})"
     return SendResult(False, status, retry, wait, status in (400, 401, 403, 404), error)
@@ -109,7 +128,7 @@ class DiscordSender:
                     "User-Agent": "ZeroLoot (self-hosted)",
                 },
             )
-            opener = self.opener or urllib.request.urlopen
+            opener = self.opener or _OPENER.open
             try:
                 response = opener(request, timeout=self.timeout)
             except HTTPError as exc:
@@ -139,6 +158,9 @@ def _deadline(value: datetime | str | None, tz: tzinfo) -> str:
         return "Date de fin inconnue"
     if isinstance(value, str):
         value = datetime.fromisoformat(value)
+    if value.tzinfo is None:
+        # SQLite restitue des dates naïves : elles sont stockées en UTC.
+        value = value.replace(tzinfo=UTC)
     local = value.astimezone(tz)
     return (
         f"Se termine le {_DAYS[local.weekday()]} {local.day} {_MONTHS[local.month - 1]} "
@@ -151,13 +173,24 @@ def offer_embed(offer: dict, *, tz: tzinfo) -> dict:
     platform = _safe(offer["platform"])[:3900]
     embed = {
         "title": _safe(offer["title"])[:256],
-        "url": offer["url"],
         "description": f"**{platform}** · {label}\n{_deadline(offer.get('ends_at'), tz)}",
         "color": 0x5865F2,
     }
-    if offer.get("image_url"):
+    # Une URL refusée par Discord (400) bloquerait tout le message : on l'omet.
+    if _link(offer.get("url")):
+        embed["url"] = offer["url"]
+    if _link(offer.get("image_url")):
         embed["image"] = {"url": offer["image_url"]}
     return embed
+
+
+_LINK = re.compile(r"https?://[^\s<>\"]+", re.ASCII)
+
+
+def _link(value) -> bool:
+    return (
+        isinstance(value, str) and len(value) <= 2048 and bool(_LINK.fullmatch(value))
+    )
 
 
 def _heading(kind: str, count: int, ends_hint: str | None) -> str:

@@ -69,31 +69,47 @@ class SecretBox:
     def from_env(cls) -> "SecretBox":
         return cls(load_master_key())
 
+    def __repr__(self) -> str:
+        return "SecretBox(<clé masquée>)"
+
     def encrypt(self, plaintext: str, *, purpose: str, ident: str) -> str:
         aad = _aad(purpose, ident)
+        try:
+            data = plaintext.encode()
+        except (AttributeError, UnicodeEncodeError):
+            # UnicodeEncodeError.object contiendrait le clair : ne pas le chaîner.
+            data = None
+        if data is None:
+            raise ValueError("Secret non encodable en UTF-8")
         dek = os.urandom(32)
         wrap_nonce = os.urandom(12)
         data_nonce = os.urandom(12)
         while data_nonce == wrap_nonce:
             data_nonce = os.urandom(12)
         wrapped = self._kek.encrypt(wrap_nonce, dek, aad)
-        ciphertext = AESGCM(dek).encrypt(data_nonce, plaintext.encode(), aad)
+        ciphertext = AESGCM(dek).encrypt(data_nonce, data, aad)
         return "v1." + ".".join(
             map(_encode, (wrap_nonce, wrapped, data_nonce, ciphertext))
         )
 
+    def _open(self, token: str, aad: bytes) -> str:
+        if not isinstance(token, str) or not token.startswith("v1."):
+            raise ValueError
+        segments = token[3:].split(".")
+        if len(segments) != 4:
+            raise ValueError
+        wrap_nonce, wrapped, data_nonce, ciphertext = map(_decode, segments)
+        if len(wrap_nonce) != 12 or len(data_nonce) != 12 or len(wrapped) != 48:
+            raise ValueError
+        dek = self._kek.decrypt(wrap_nonce, wrapped, aad)
+        return AESGCM(dek).decrypt(data_nonce, ciphertext, aad).decode()
+
     def decrypt(self, token: str, *, purpose: str, ident: str) -> str:
+        # Le travail se fait dans _open : l'erreur levée ici n'a ni chaînage ni
+        # cadre de pile contenant la DEK ou le clair (outils qui capturent les locals).
         try:
             aad = _aad(purpose, ident)
-            if not isinstance(token, str) or not token.startswith("v1."):
-                raise ValueError
-            wrap_nonce, wrapped, data_nonce, ciphertext = map(
-                _decode, token[3:].split(".", 3)
-            )
-            if len(wrap_nonce) != 12 or len(data_nonce) != 12 or len(wrapped) != 48:
-                raise ValueError
-            dek = self._kek.decrypt(wrap_nonce, wrapped, aad)
-            return AESGCM(dek).decrypt(data_nonce, ciphertext, aad).decode()
+            return self._open(token, aad)
         except (ValueError, InvalidTag, OverflowError):
             pass
         raise DecryptionError("Déchiffrement impossible")
