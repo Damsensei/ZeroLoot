@@ -59,6 +59,7 @@ class Notifier:
         # state = app.state : db, settings, clock et discord_sender remplaçables.
         self.state = state
         self.lock = asyncio.Lock()
+        self.blocked: dict[int, datetime] = {}
         self.loop_task: asyncio.Task | None = None
         self.last_maintenance: datetime | None = None
         if not hasattr(state, "discord_sender"):
@@ -165,13 +166,14 @@ class Notifier:
             box = webhook_box()
         except CryptoUnavailable:
             box = None
-        blocked: dict[int, datetime] = {}
+        now = self.now()
+        self.blocked = {k: v for k, v in self.blocked.items() if v > now}
         accepted = 0
         for unit in self.units(rows):
             channel_id = unit[0].channel_id
             ids = [row.id for row in unit]
             now = self.now()
-            until = blocked.get(channel_id)
+            until = self.blocked.get(channel_id)
             if until is not None and until > now:
                 self.release(ids, until)
                 continue
@@ -189,7 +191,7 @@ class Notifier:
             count, wait = await self.send_unit(url, unit)
             accepted += count
             if wait:
-                blocked[channel_id] = self.now() + timedelta(seconds=wait)
+                self.blocked[channel_id] = self.now() + timedelta(seconds=wait)
         return accepted
 
     def release(self, ids: list[int], until: datetime, code: str | None = None):
@@ -245,6 +247,23 @@ class Notifier:
             remaining = (
                 ids if single else [row.id for _, rows in parts[index:] for row in rows]
             )
+            # Un autre appel API ou scan peut intervenir pendant l'envoi précédent.
+            row = covered[0]
+            now = self.now()
+            with self.state.db.begin() as conn:
+                channel = outbox.channel(conn, row.channel_id)
+                if channel is None:
+                    return accepted, None
+                if channel.webhook_encrypted != row.webhook_encrypted or (
+                    not channel.enabled and row.type not in outbox.MANUAL
+                ):
+                    outbox.release(conn, remaining, now, now)
+                    return accepted, None
+                if row.type in outbox.REMINDERS:
+                    error = outbox.reminder_error(conn, row, now)
+                    if error:
+                        outbox.mark_failed(conn, remaining, error, now, attempted=False)
+                        return accepted, None
             try:
                 result = await asyncio.to_thread(sender.send, url, payload)
             except Exception as exc:  # noqa: BLE001 - le sender ne doit pas lever
@@ -278,7 +297,10 @@ class Notifier:
             code, status, permanent, retry_after = "send", None, False, None
         else:
             code, status = failure(result)
-            permanent, retry_after = result.permanent, result.retry_after
+            permanent = result.permanent
+            retry_after = max(result.retry_after or 0, result.rate_limit_wait or 0)
+            if result.status == 429 and not retry_after:
+                retry_after = outbox.BACKOFF_BASE
         attempted = [row.id for row in covered]
         untouched = [id for id in remaining if id not in attempted]
         log.warning("Notifications %s : %s", attempted, outbox.error_message(code))
@@ -286,7 +308,7 @@ class Notifier:
             if permanent:
                 # Webhook supprimé ou refusé : inutile d'essayer le reste.
                 outbox.mark_failed(conn, remaining, code, now, status)
-                return None
+                return retry_after
             for id in attempted:
                 outbox.mark_retry(
                     conn, id, now, code=code, status=status, delay_seconds=retry_after

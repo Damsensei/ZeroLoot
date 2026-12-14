@@ -29,6 +29,7 @@ EVENTS = ("new_offer", "reminder_3d", "reminder_1d", "reminder_6h", "weekly_summ
 INVALID_URL = "URL de webhook Discord invalide"
 UNAVAILABLE = "Chiffrement indisponible : clé maîtresse absente ou invalide"
 UNKNOWN = "Canal introuvable"
+MAX_ID = 2**63 - 1
 
 NAME = {"min_length": 1, "max_length": 100, "pattern": r"\S"}
 SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -95,6 +96,13 @@ def checked_platforms(values: list[str]) -> list[str]:
     return sorted(set(values))
 
 
+def checked_name(value: str) -> str:
+    # Un webhook collé par erreur dans le nom serait stocké et affiché en clair.
+    if "/api/webhooks/" in value.lower():
+        raise HTTPException(422, "Données invalides")
+    return value.strip()
+
+
 def require_encryption() -> None:
     if not encryption_available():
         raise HTTPException(503, UNAVAILABLE)
@@ -123,6 +131,8 @@ def serialize(row) -> dict:
 
 
 def load(conn, channel_id: int):
+    if not 1 <= channel_id <= MAX_ID:
+        raise HTTPException(422, "Données invalides")
     row = outbox.channel(conn, channel_id)
     if row is None:
         raise HTTPException(404, UNKNOWN)
@@ -148,7 +158,7 @@ def create_channel(body: ChannelCreate, request: Request):
         values = {f"notify_{event}": getattr(body.events, event) for event in EVENTS}
         channel_id = conn.execute(
             insert(notification_channels).values(
-                name=body.name.strip(),
+                name=checked_name(body.name),
                 kind="discord",
                 webhook_encrypted="",
                 webhook_hint=mask_webhook_url(url),
@@ -174,7 +184,7 @@ def update_channel(channel_id: int, body: ChannelUpdate, request: Request):
     url = checked_url(body.webhook_url) if body.webhook_url is not None else None
     values: dict = {}
     if body.name is not None:
-        values["name"] = body.name.strip()
+        values["name"] = checked_name(body.name)
     if body.enabled is not None:
         values["enabled"] = body.enabled
     if body.events is not None:
@@ -244,9 +254,9 @@ def send_current(
 @router.get("/history")
 def history(
     request: Request,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_ID // 100),
     page_size: int = Query(20, ge=1, le=100),
-    channel_id: int | None = Query(None, ge=1),
+    channel_id: int | None = Query(None, ge=1, le=MAX_ID),
 ):
     with request.app.state.db.connect() as conn:
         items, total = outbox.history(conn, page, page_size, channel_id)
