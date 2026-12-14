@@ -32,8 +32,33 @@ la déconnexion avec un objet vide. Les sessions expirent après sept jours.
 
 Pour travailler en local sans contacter Epic, Steam ni GOG :
 `ZEROLOOT_SCAN_INTERVAL_HOURS=0 uv run uvicorn zeroloot.main:app --reload`.
-Le smoke test hors ligne de la phase 3 se lance depuis la racine du dépôt :
-`uv run --project src/backend python scripts/smoke_phase3.py`.
+Les smoke tests hors ligne se lancent depuis la racine du dépôt :
+`uv run --project src/backend python scripts/smoke_phase3.py` (découverte) et
+`uv run --project src/backend python scripts/smoke_phase4.py` (notifications,
+faux Discord sur 127.0.0.1, aucun envoi réel).
+
+## Clé maîtresse et notifications Discord
+
+Les URL de webhook Discord sont des secrets : elles sont chiffrées en enveloppe
+(AES-256-GCM, D008) avec la clé maîtresse lue dans `ZEROLOOT_MASTER_KEY_FILE`,
+puis ne sont plus jamais affichées. Générer une clé (32 octets aléatoires en
+base64) dans un fichier hors du dépôt et hors de la base, lisible seulement par
+le service :
+
+```sh
+python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())" > /chemin/secret/zeroloot.key
+ZEROLOOT_MASTER_KEY_FILE=/chemin/secret/zeroloot.key uv run uvicorn zeroloot.main:app
+```
+
+En conteneur, la monter comme secret Docker (par exemple
+`/run/secrets/zeroloot_master_key`). **Sauvegarder cette clé** : la perdre ou
+la changer rend les webhooks enregistrés illisibles (il faut les ressaisir).
+Sans clé valide, l'interface l'indique, les canaux ne peuvent être ni créés ni
+testés, mais la découverte et l'affichage des offres continuent.
+
+`TZ` règle le fuseau du résumé hebdomadaire et des dates affichées dans
+Discord. Sous Windows, sans paquet `tzdata`, `Europe/Paris` est introuvable et
+l'application retombe sur UTC (avertissement au démarrage).
 
 ## Vérifications
 
