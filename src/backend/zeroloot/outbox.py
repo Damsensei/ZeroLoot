@@ -10,10 +10,16 @@ Règles :
   cours passe par `queue_current_offers` (un seul message récapitulatif) ;
 - une offre est notifiable quel que soit l'état du connecteur ou de la
   plateforme : seuls comptent sa période et sa présence au dernier scan réussi ;
-- la déduplication repose sur la contrainte UNIQUE (channel_id, dedup_key).
+- la déduplication repose sur la contrainte UNIQUE (channel_id, dedup_key) ;
+  `purge` ne supprime donc jamais la clé d'une offre qui peut encore être
+  annoncée ;
+- un seul consommateur : `reserve` passe atomiquement les lignes dues en
+  `sending` ; seules les lignes réservées peuvent être marquées envoyées ou en
+  échec ; `recover` remet en `pending` les réservations orphelines (démarrage) ;
+- les erreurs persistées viennent exclusivement de la liste fermée `ERRORS`
+  (jamais d'exception brute ni de texte externe : le webhook est un secret).
 """
 
-import re
 from datetime import datetime, timedelta, tzinfo
 from uuid import uuid4
 
@@ -42,8 +48,23 @@ OFFER_BOUND = ("new_offer", *REMINDERS)
 MAX_ATTEMPTS = 5
 BACKOFF_BASE = 30.0
 BACKOFF_MAX = 3600.0
-MAX_ERROR = 200
-STALE = "Offre plus disponible"
+
+# Seuls messages d'erreur pouvant être enregistrés (et renvoyés par l'API).
+ERRORS = {
+    "rate_limited": "Limite de débit Discord (429)",
+    "rejected": "Discord a refusé le webhook",
+    "server": "Erreur du serveur Discord",
+    "network": "Erreur réseau",
+    "timeout": "Délai dépassé",
+    "send": "Erreur d'envoi Discord",
+    "invalid_url": "URL de webhook Discord invalide",
+    "key_unavailable": "Clé maîtresse indisponible",
+    "unreadable": "Webhook illisible",
+    "stale": "Offre plus disponible",
+    "ends_changed": "Date de fin modifiée",
+    "format": "Message impossible à mettre en forme",
+    "internal": "Erreur interne",
+}
 
 # (borne basse exclue, borne haute incluse, type, préférence du canal)
 WINDOWS = (
@@ -56,16 +77,21 @@ SETTINGS_KEY = "notifications"
 DEFAULT_SETTINGS = {"weekly_summary_day": 0, "weekly_summary_hour": 9}
 SETTINGS_RANGES = {"weekly_summary_day": range(7), "weekly_summary_hour": range(24)}
 
-URL_PATTERN = re.compile(r"\b(?:https?|wss?)://\S+", re.IGNORECASE)
-
-
 # --- Aides -------------------------------------------------------------------
 
 
-def clean_error(error: str | None) -> str | None:
-    """Erreur courte, sur une ligne, sans aucune URL (le webhook est un secret)."""
-    text = URL_PATTERN.sub("[url]", " ".join((error or "").split()))
-    return text[:MAX_ERROR] or None
+def error_message(code: str | None, status: int | None = None) -> str | None:
+    """Message d'erreur fermé ; un code inconnu donne « Erreur interne ».
+
+    Seul un code HTTP entier peut compléter le message (aucun texte externe).
+    """
+    if code is None:
+        return None
+    message = ERRORS.get(code, ERRORS["internal"])
+    valid_status = isinstance(status, int) and not isinstance(status, bool)
+    if valid_status and 100 <= status < 600:
+        message = f"{message} ({status})"
+    return message
 
 
 def backoff_delay(attempts: int) -> float:
@@ -244,9 +270,9 @@ def get_settings(conn) -> dict:
     if isinstance(stored, dict):
         for key, allowed in SETTINGS_RANGES.items():
             value = stored.get(key)
-            if isinstance(value, int) and not isinstance(value, bool):
-                if value in allowed:
-                    values[key] = value
+            integer = isinstance(value, int) and not isinstance(value, bool)
+            if integer and value in allowed:
+                values[key] = value
     return values
 
 
@@ -257,7 +283,11 @@ def put_settings(conn, values: dict, now: datetime) -> dict:
         allowed = SETTINGS_RANGES.get(key)
         if allowed is None:
             raise ValueError(f"Réglage inconnu : {key}")
-        if not isinstance(value, int) or isinstance(value, bool) or value not in allowed:
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or value not in allowed
+        ):
             raise ValueError(f"Valeur invalide pour {key}")
         merged[key] = value
     statement = sqlite_insert(settings).values(
@@ -305,8 +335,13 @@ def queue_weekly_summary(conn, now: datetime, tz: tzinfo) -> int:
     return count
 
 
-def queue_current_offers(conn, channel_id: int, now: datetime) -> int | None:
-    """Un seul message récapitulatif des offres en cours (None si canal inconnu)."""
+def queue_current_offers(
+    conn, channel_id: int, now: datetime
+) -> tuple[int, int] | None:
+    """Une seule notification récapitulative des offres en cours.
+
+    Renvoie (id de la notification, nombre d'offres), ou None si canal inconnu.
+    """
     chan = channel(conn, channel_id)
     if chan is None:
         return None
@@ -315,7 +350,7 @@ def queue_current_offers(conn, channel_id: int, now: datetime) -> int | None:
         for data in (snapshot(row) for row in live_offers(conn, now))
         if channel_matches(chan, data)
     ]
-    return enqueue(
+    notification_id = enqueue(
         conn,
         channel_id=channel_id,
         type="current_offers",
@@ -323,6 +358,7 @@ def queue_current_offers(conn, channel_id: int, now: datetime) -> int | None:
         content={"offers": selected},
         now=now,
     )
+    return notification_id, len(selected)
 
 
 def queue_test(conn, channel_id: int, now: datetime) -> int:
@@ -340,19 +376,14 @@ def queue_test(conn, channel_id: int, now: datetime) -> int:
 
 
 def due(conn, now: datetime, limit: int = 50) -> list:
-    """Notifications à envoyer maintenant, les plus anciennes d'abord.
+    """Notifications `pending` à envoyer maintenant, les plus anciennes d'abord.
 
-    Exclut les canaux désactivés, sauf pour les envois manuels (`test`,
-    `current_offers`), et les canaux dont le webhook n'est pas encore chiffré.
-    Chaque ligne porte aussi `channel_name` et `webhook_encrypted` (à déchiffrer
-    par le worker, jamais à journaliser).
+    Lecture seule. Exclut les canaux désactivés, sauf pour les envois manuels
+    (`test`, `current_offers`), et les canaux dont le webhook n'est pas encore
+    chiffré.
     """
     query = (
-        select(
-            notifications,
-            notification_channels.c.name.label("channel_name"),
-            notification_channels.c.webhook_encrypted,
-        )
+        select(notifications.c.id)
         .join(
             notification_channels,
             notification_channels.c.id == notifications.c.channel_id,
@@ -369,32 +400,88 @@ def due(conn, now: datetime, limit: int = 50) -> list:
         .order_by(notifications.c.next_attempt_at, notifications.c.id)
         .limit(limit)
     )
-    return list(conn.execute(query))
+    return list(conn.scalars(query))
+
+
+def reserve(conn, now: datetime, limit: int = 50) -> list:
+    """Réserve atomiquement les notifications dues (`pending` → `sending`).
+
+    L'UPDATE est conditionné à `status = 'pending'` : deux consommateurs ne
+    peuvent pas réserver la même ligne. Chaque ligne renvoyée porte aussi
+    `channel_name` et `webhook_encrypted` (à déchiffrer par le worker, jamais à
+    journaliser).
+    """
+    candidates = due(conn, now, limit)
+    if not candidates:
+        return []
+    reserved = list(
+        conn.scalars(
+            update(notifications)
+            .where(
+                notifications.c.id.in_(candidates),
+                notifications.c.status == "pending",
+            )
+            .values(status="sending", updated_at=now)
+            .returning(notifications.c.id)
+        )
+    )
+    if not reserved:
+        return []
+    return list(
+        conn.execute(
+            select(
+                notifications,
+                notification_channels.c.name.label("channel_name"),
+                notification_channels.c.webhook_encrypted,
+            )
+            .join(
+                notification_channels,
+                notification_channels.c.id == notifications.c.channel_id,
+            )
+            .where(notifications.c.id.in_(reserved))
+            .order_by(notifications.c.next_attempt_at, notifications.c.id)
+        )
+    )
+
+
+def recover(conn, now: datetime) -> int:
+    """Remet en `pending` les réservations orphelines (arrêt pendant un envoi)."""
+    result = conn.execute(
+        update(notifications)
+        .where(notifications.c.status == "sending")
+        .values(status="pending", next_attempt_at=now, updated_at=now)
+    )
+    return result.rowcount
+
+
+def _reserved(ids: list[int]):
+    return notifications.c.id.in_(ids), notifications.c.status == "sending"
 
 
 def mark_sent(conn, ids: list[int], now: datetime) -> None:
     if not ids:
         return
-    conn.execute(
-        update(notifications)
-        .where(notifications.c.id.in_(ids))
-        .values(
-            status="sent",
-            attempts=notifications.c.attempts + 1,
-            sent_at=now,
-            updated_at=now,
-            next_attempt_at=None,
-            error=None,
+    sent = list(
+        conn.scalars(
+            update(notifications)
+            .where(*_reserved(ids))
+            .values(
+                status="sent",
+                attempts=notifications.c.attempts + 1,
+                sent_at=now,
+                updated_at=now,
+                next_attempt_at=None,
+                error=None,
+            )
+            .returning(notifications.c.channel_id)
         )
     )
-    channel_ids = select(notifications.c.channel_id).where(
-        notifications.c.id.in_(ids)
-    )
-    conn.execute(
-        update(notification_channels)
-        .where(notification_channels.c.id.in_(channel_ids))
-        .values(last_sent_at=now)
-    )
+    if sent:
+        conn.execute(
+            update(notification_channels)
+            .where(notification_channels.c.id.in_(set(sent)))
+            .values(last_sent_at=now)
+        )
 
 
 def mark_retry(
@@ -402,67 +489,114 @@ def mark_retry(
     id: int,
     now: datetime,
     *,
+    code: str,
+    status: int | None = None,
     delay_seconds: float | None = None,
-    error: str | None,
-) -> str:
+) -> str | None:
     """Échec temporaire : nouvel essai plus tard, ou `failed` après 5 tentatives.
 
     Le délai est le plus long entre le backoff exponentiel et `delay_seconds`
     (par exemple le `retry_after` d'une réponse 429 de Discord). Renvoie le
-    nouveau statut (`pending` ou `failed`).
+    nouveau statut (`pending` ou `failed`), ou None si la ligne n'est pas
+    réservée.
     """
-    attempts = conn.scalar(
-        select(notifications.c.attempts).where(notifications.c.id == id)
-    )
+    attempts = conn.scalar(select(notifications.c.attempts).where(*_reserved([id])))
     if attempts is None:
-        raise LookupError(f"Notification inconnue : {id}")
+        return None
     attempts += 1
-    values = {"attempts": attempts, "error": clean_error(error), "updated_at": now}
+    values = {
+        "attempts": attempts,
+        "error": error_message(code, status),
+        "updated_at": now,
+    }
     if attempts >= MAX_ATTEMPTS:
         values |= {"status": "failed", "next_attempt_at": None}
     else:
         delay = max(backoff_delay(attempts), delay_seconds or 0.0)
-        values |= {"status": "pending", "next_attempt_at": now + timedelta(seconds=delay)}
-    conn.execute(update(notifications).where(notifications.c.id == id).values(values))
+        values |= {
+            "status": "pending",
+            "next_attempt_at": now + timedelta(seconds=delay),
+        }
+    conn.execute(update(notifications).where(*_reserved([id])).values(values))
     return values["status"]
 
 
-def postpone(conn, ids: list[int], until: datetime) -> None:
-    """Décale des envois sans compter de tentative (limite de débit globale)."""
-    if ids:
-        conn.execute(
-            update(notifications)
-            .where(notifications.c.id.in_(ids), notifications.c.status == "pending")
-            .values(next_attempt_at=until)
-        )
-
-
-def mark_failed(conn, ids: list[int], error: str | None, now: datetime) -> None:
-    """Échec définitif (webhook supprimé, requête refusée…)."""
+def mark_failed(
+    conn, ids: list[int], code: str, now: datetime, status: int | None = None
+) -> None:
+    """Échec définitif (webhook supprimé, requête refusée, webhook illisible…)."""
     if not ids:
         return
     conn.execute(
         update(notifications)
-        .where(notifications.c.id.in_(ids))
+        .where(*_reserved(ids))
         .values(
             status="failed",
             attempts=notifications.c.attempts + 1,
-            error=clean_error(error),
+            error=error_message(code, status),
             updated_at=now,
             next_attempt_at=None,
         )
     )
 
 
-def cancel_stale(conn, now: datetime) -> int:
-    """Passe en `failed` les annonces et rappels en attente d'une offre disparue.
+def release(
+    conn, ids: list[int], until: datetime, now: datetime, code: str | None = None
+) -> None:
+    """Rend des lignes réservées sans compter de tentative (débit, clé absente)."""
+    if not ids:
+        return
+    values = {"status": "pending", "next_attempt_at": until, "updated_at": now}
+    if code is not None:
+        values["error"] = error_message(code)
+    conn.execute(update(notifications).where(*_reserved(ids)).values(values))
 
-    À appeler juste avant l'envoi : une offre expirée, retirée du dernier scan
-    réussi ou supprimée n'est plus annoncée. Les tentatives ne sont pas comptées.
+
+def mark_progress(conn, id: int, parts: int, now: datetime) -> None:
+    """Mémorise le nombre de messages déjà acceptés d'une notification multiple.
+
+    Un nouvel essai reprend après ces messages : rien n'est envoyé deux fois.
+    """
+    content = conn.scalar(select(notifications.c.content).where(*_reserved([id])))
+    if isinstance(content, dict):
+        conn.execute(
+            update(notifications)
+            .where(*_reserved([id]))
+            .values(content={**content, "sent_parts": parts}, updated_at=now)
+        )
+
+
+def _fail_pending(conn, ids: list[int], code: str, now: datetime) -> None:
+    if ids:
+        conn.execute(
+            update(notifications)
+            .where(notifications.c.id.in_(ids), notifications.c.status == "pending")
+            .values(
+                status="failed",
+                error=error_message(code),
+                updated_at=now,
+                next_attempt_at=None,
+            )
+        )
+
+
+def cancel_stale(conn, now: datetime) -> int:
+    """Annule (`failed`) les annonces et rappels en attente devenus caducs.
+
+    - offre expirée, absente du dernier scan réussi ou supprimée : « Offre plus
+      disponible » ;
+    - rappel dont la date de fin mémorisée diffère de la date de fin actuelle de
+      l'offre : « Date de fin modifiée » (un nouveau rappel sera calculé).
+    À appeler juste avant l'envoi. Les tentatives ne sont pas comptées.
     """
     pending = list(
         conn.execute(
-            select(notifications.c.id, notifications.c.offer_id).where(
+            select(
+                notifications.c.id,
+                notifications.c.type,
+                notifications.c.offer_id,
+                notifications.c.content,
+            ).where(
                 notifications.c.status == "pending",
                 notifications.c.type.in_(OFFER_BOUND),
             )
@@ -470,25 +604,40 @@ def cancel_stale(conn, now: datetime) -> int:
     )
     if not pending:
         return 0
-    live = {row.id for row in live_offers(conn, now)}
-    stale = [row.id for row in pending if row.offer_id not in live]
-    if stale:
-        conn.execute(
-            update(notifications)
-            .where(notifications.c.id.in_(stale))
-            .values(
-                status="failed", error=STALE, updated_at=now, next_attempt_at=None
-            )
-        )
-    return len(stale)
+    live = {row.id: row for row in live_offers(conn, now)}
+    stale, changed = [], []
+    for row in pending:
+        offer = live.get(row.offer_id)
+        if offer is None:
+            stale.append(row.id)
+        elif row.type in REMINDERS:
+            content = row.content if isinstance(row.content, dict) else {}
+            if content.get("ends_at") != snapshot(offer)["ends_at"]:
+                changed.append(row.id)
+    _fail_pending(conn, stale, "stale", now)
+    _fail_pending(conn, changed, "ends_changed", now)
+    return len(stale) + len(changed)
 
 
 def purge(conn, before: datetime) -> int:
-    """Supprime l'historique terminé (envoyé ou échoué) antérieur à `before`."""
+    """Supprime l'historique terminé (envoyé ou échoué) antérieur à `before`.
+
+    Les annonces et rappels liés à une offre servent aussi de clés de
+    déduplication : ils ne sont supprimés que si l'offre n'existe plus ou si sa
+    date de fin est antérieure à `before` (elle ne peut plus être réannoncée).
+    Une offre sans date de fin garde donc ses clés.
+    """
+    finished = offers.c.ends_at.is_not(None) & (offers.c.ends_at < before)
+    removable_offer = select(offers.c.id).where(finished)
     result = conn.execute(
         delete(notifications).where(
             notifications.c.status.in_(("sent", "failed")),
             notifications.c.created_at < before,
+            or_(
+                notifications.c.type.not_in(OFFER_BOUND),
+                notifications.c.offer_id.is_(None),
+                notifications.c.offer_id.in_(removable_offer),
+            ),
         )
     )
     return result.rowcount
@@ -528,7 +677,6 @@ def history(
     items = []
     for row in rows:
         content = row.content if isinstance(row.content, dict) else {}
-        grouped = content.get("offers")
         items.append(
             {
                 "id": row.id,
@@ -537,8 +685,8 @@ def history(
                 "type": row.type,
                 "offer_id": row.offer_id,
                 "offer_title": content.get("title") or row.current_title,
-                "offers_count": len(grouped) if isinstance(grouped, list) else None,
-                "status": row.status,
+                # `sending` est un état interne : exposé comme `pending`.
+                "status": "pending" if row.status == "sending" else row.status,
                 "attempts": row.attempts,
                 "error": row.error,
                 "created_at": aware(row.created_at),

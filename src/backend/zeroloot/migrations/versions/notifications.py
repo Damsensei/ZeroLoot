@@ -8,6 +8,9 @@ met à jour dans la même transaction : la valeur vide n'est donc jamais visible
 d'une autre connexion, et `outbox.due` ignore de toute façon un canal sans
 webhook chiffré. La colonne reste NOT NULL (pas de valeur par défaut serveur)
 pour qu'un oubli côté code échoue immédiatement.
+
+`notifications.status` vaut `pending`, `sending` (ligne réservée par le worker,
+remise en `pending` au démarrage après un arrêt brutal), `sent` ou `failed`.
 """
 
 import sqlalchemy as sa
@@ -50,6 +53,9 @@ def upgrade():
         ),
         sa.Column("updated_at", sa.DateTime),
         sa.Column("last_sent_at", sa.DateTime),
+        # AUTOINCREMENT : l'identifiant d'un canal supprimé n'est jamais réutilisé
+        # (il sert de données associées au chiffrement du webhook).
+        sqlite_autoincrement=True,
     )
     op.create_table(
         "notifications",
@@ -85,9 +91,7 @@ def upgrade():
     op.create_index(
         "ix_notifications_due", "notifications", ["status", "next_attempt_at"]
     )
-    op.create_index(
-        "ix_notifications_created", "notifications", ["created_at"]
-    )
+    op.create_index("ix_notifications_created", "notifications", ["created_at"])
 
 
 def downgrade():

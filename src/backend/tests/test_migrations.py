@@ -58,7 +58,7 @@ def test_upgrade_downgrade(tmp_path):
         assert "scan_runs" in inspect(engine).get_table_names()
         with engine.begin() as conn:
             assert (
-                conn.scalar(text("SELECT version_num FROM alembic_version")) == "0002"
+                conn.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
             )
             seen = conn.execute(text("SELECT first_seen_at, last_seen_at FROM offers"))
             first, last = seen.one()
@@ -72,5 +72,55 @@ def test_upgrade_downgrade(tmp_path):
                         VALUES (1, 'Doublon', 'https://example.invalid/y', 'x')
                     """)
                 )
+    finally:
+        engine.dispose()
+
+
+def version(engine):
+    with engine.connect() as conn:
+        return conn.scalar(text("SELECT version_num FROM alembic_version"))
+
+
+def test_notifications_migration(tmp_path):
+    engine = database(tmp_path)
+    try:
+        assert version(engine) == "0003"
+        tables = set(inspect(engine).get_table_names())
+        assert {"notification_channels", "notifications"} <= tables
+        assert {"webhook_encrypted", "webhook_hint", "notify_reminder_6h"} <= columns(
+            engine, "notification_channels"
+        )
+        with engine.begin() as conn:
+            sql = conn.scalar(
+                text("SELECT sql FROM sqlite_master WHERE name = :n"),
+                {"n": "notification_channels"},
+            )
+            assert "AUTOINCREMENT" in sql.upper()
+            add = text(
+                "INSERT INTO notification_channels (name, webhook_encrypted) "
+                "VALUES ('c', 'v1.x')"
+            )
+            conn.execute(add)
+            conn.execute(text("DELETE FROM notification_channels WHERE id = 1"))
+            conn.execute(add)
+            # Identifiant jamais réutilisé (données associées du chiffrement).
+            assert conn.scalar(text("SELECT id FROM notification_channels")) == 2
+            conn.execute(
+                text(
+                    "INSERT INTO settings (key, value, updated_at) "
+                    "VALUES ('notifications', '{}', CURRENT_TIMESTAMP)"
+                )
+            )
+
+        migrate(engine, command.downgrade, "0002")
+        assert version(engine) == "0002"
+        tables = set(inspect(engine).get_table_names())
+        assert not {"notification_channels", "notifications"} & tables
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM settings")) == 0
+
+        migrate(engine, command.upgrade, "head")
+        assert version(engine) == "0003"
+        assert "notifications" in inspect(engine).get_table_names()
     finally:
         engine.dispose()

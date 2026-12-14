@@ -87,10 +87,11 @@ def test_auth(client, credentials):
     assert info.status_code == 200
     assert info.json()["database"] == {
         "engine": "sqlite",
-        "revision": "0002",
+        "revision": "0003",
         "journal_mode": "wal",
     }
     assert not info.json()["master_key_configured"]
+    assert not info.json()["encryption_available"]
     token = client.cookies[COOKIE]
     with app.state.db.connect() as conn:
         stored = conn.scalar(text("SELECT token_hash FROM ui_sessions"))
@@ -177,7 +178,9 @@ def test_key(monkeypatch, tmp_path, size, credentials):
     with TestClient(app, base_url="https://testserver") as client:
         result = client.post(AUTH + "setup", json=credentials)
         assert "Secure" in result.headers["set-cookie"]
-        assert client.get(INFO).json()["master_key_configured"] is (size == 32)
+        info = client.get(INFO).json()
+        assert info["master_key_configured"] is (size == 32)
+        assert info["encryption_available"] is (size == 32)
 
 
 def test_frontend(tmp_path):
