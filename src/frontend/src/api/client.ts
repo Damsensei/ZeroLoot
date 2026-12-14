@@ -1,4 +1,9 @@
 import type {
+  Account,
+  AccountCheckQueued,
+  AccountCreate,
+  AccountSettings,
+  AccountUpdate,
   AuthStatus,
   AuthUser,
   ChannelCreate,
@@ -19,6 +24,7 @@ import type {
 } from './types';
 
 const NOTIFICATIONS = '/api/v1/notifications';
+const ACCOUNTS = '/api/v1/accounts';
 
 /** Error raised for any non-2xx response or network failure (status 0). */
 export class ApiError extends Error {
@@ -156,6 +162,14 @@ export const api = {
   getNotificationSettings: () => request<NotificationSettings>(`${NOTIFICATIONS}/settings`),
   updateNotificationSettings: (body: NotificationSettingsUpdate) =>
     request<NotificationSettings>(`${NOTIFICATIONS}/settings`, { method: 'PUT', body }),
+  getAccounts: () => request<Account[]>(ACCOUNTS),
+  createAccount: (body: AccountCreate) => request<Account>(ACCOUNTS, { method: 'POST', body }),
+  updateAccount: (id: number, body: AccountUpdate) => request<Account>(`${ACCOUNTS}/${id}`, { method: 'PATCH', body }),
+  deleteAccount: (id: number) => request<void>(`${ACCOUNTS}/${id}`, { method: 'DELETE', body: {} }),
+  checkAccount: (id: number) => request<AccountCheckQueued>(`${ACCOUNTS}/${id}/check`, { method: 'POST', body: {} }),
+  getAccountSettings: () => request<AccountSettings>(`${ACCOUNTS}/settings`),
+  updateAccountSettings: (body: AccountSettings) =>
+    request<AccountSettings>(`${ACCOUNTS}/settings`, { method: 'PUT', body }),
 };
 
 /** Builds the offers query string; empty filters are omitted, results always sorted by end date. */

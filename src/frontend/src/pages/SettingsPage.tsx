@@ -1,5 +1,6 @@
 import { useTheme } from '../theme/ThemeContext';
 import type { ThemePreference } from '../theme/theme';
+import { AccountsSection } from './AccountsSection';
 import { NotificationsSection } from './NotificationsSection';
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -34,10 +35,7 @@ export function SettingsPage() {
         </fieldset>
       </div>
 
-      <div className="card">
-        <h2>Plateformes</h2>
-        <p className="muted">La configuration des plateformes arrivera dans une prochaine phase.</p>
-      </div>
+      <AccountsSection />
       <NotificationsSection />
     </section>
   );

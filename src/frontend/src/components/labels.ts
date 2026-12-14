@@ -1,10 +1,12 @@
 import type {
+  AccountState,
   ConnectorState,
   NotificationEvent,
   NotificationStatus,
   NotificationType,
   OfferKind,
   OfferStatus,
+  OwnershipStatus,
   ScanStatus,
   ScanTrigger,
 } from '../api/types';
@@ -73,8 +75,26 @@ export const OFFER_STATUS_LABELS: Record<OfferStatus, string> = {
   expired: 'Expirée',
 };
 
+export const ACCOUNT_STATE_LABELS: Record<AccountState, string> = {
+  ok: 'OK',
+  error: 'Erreur',
+  unknown: 'Inconnu',
+};
+
+export const OWNERSHIP_STATUS_LABELS: Record<OwnershipStatus, string> = {
+  owned: 'Possédé',
+  not_owned: 'Non possédé',
+  unknown: 'Inconnu',
+};
+
+export const OWNERSHIP_STATUS_TONES: Record<OwnershipStatus, string> = {
+  owned: 'success',
+  not_owned: 'info',
+  unknown: 'neutral',
+};
+
 /** Maps any state/status to a badge tone (CSS modifier). */
-export function toneOf(value: ConnectorState | ScanStatus | OfferStatus): string {
+export function toneOf(value: ConnectorState | ScanStatus | OfferStatus | AccountState): string {
   switch (value) {
     case 'ok':
     case 'active':
