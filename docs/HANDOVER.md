@@ -38,3 +38,13 @@
 - Dépôt GitHub public. CGU d'Epic et de GOG non lues (à faire avant le premier scan réel).
 
 **Prochaine action** : l'utilisateur valide (ou non) le premier scan réel contrôlé décrit dans « Restant » 1.
+
+## Reprise phase 4 (état au 14/12/2026, ~01 h)
+
+- **En production (main poussé, CI verte)** : phases 2 et 3, plus correctifs du premier scan réel (`6b4fef6` lien Epic des jeux mystère → `/free-games` ; `0dd409d` Steam : remise de 100 % suffit car l'API renvoie parfois `final == initial` ; GOG : bloc BEM `giveaway` en plus de `giveaway-banner`). Vérifié contre les vrais stores : Epic 2, Steam 2 DLC, GOG 0 (aucun cadeau en cours, détection du bloc réel non vérifiée faute de cadeau).
+- `9ee6af4` : dépendance `cryptography` 51 ajoutée et verrouillée (pour D004/phase 4).
+- **Run Loom `omxmgvoay` (phase 4, notifications Discord) interrompu, NON fusionné** : les workers claude-code ont atteint la limite de dépense de l'organisation.
+  - Fait : t1 (Codex) `crypto.py` (enveloppe AES-256-GCM, format `v1.`) + `discord.py` (validation stricte des URL, 429, embeds) + tests ; t2 (Claude) migration 0003 + outbox + règles (anti-inondation, rappels J-3/J-1/H-6, résumé hebdo) + tests. Présents sur la branche `loom/orchestra/omxmgvoay/main` (worktree `integration`).
+  - Non faits (aucun fichier) : t3 worker + API + câblage, t4 frontend Paramètres > Notifications, t5 revue croisée de crypto/discord par Claude ; t6 (revue Codex de t3) sans objet tant que t3 n'existe pas.
+  - Reprise : relancer t3, t4, t5 (relancer le run ou reprendre à la main depuis la branche), puis t6 et l'intégration (lint/tests, smoke test hors ligne, gitleaks, D008, docs). Les briefs complets sont dans `loom orchestra omxmgvoay`.
+- Point à vérifier en CI : présence de tzdata dans l'image python:3.12-slim pour `TZ=Europe/Paris` (sinon repli UTC prévu par le brief t3).
