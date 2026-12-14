@@ -36,6 +36,11 @@ PLATFORMS = ("steam",)
 STATUSES = ("owned", "not_owned", "unknown")
 UNREADABLE = "Clé illisible : ressaisissez-la"
 UNEXPECTED = OwnedGamesResult("error", frozenset(), "Steam injoignable")
+MESSAGES = {
+    "ok": "Bibliothèque Steam consultée",
+    "private": "Bibliothèque privée ou vide : possession inconnue",
+    "invalid_key": "Clé Web API refusée par Steam",
+}
 
 SETTINGS_KEY = "ownership"
 DEFAULT_SETTINGS = {"notify_skip_owned": True}
@@ -90,12 +95,14 @@ def put_settings(conn, values: dict, now: datetime) -> dict:
 
 
 def classify(result: OwnedGamesResult, external_id: str, kind: str) -> str:
+    if result.status != "ok" or len(external_id) > 10:
+        return "unknown"
     appid = int(external_id) if external_id.isascii() and external_id.isdigit() else 0
-    if result.status not in ("ok", "private") or appid <= 0:
+    if not 0 < appid < 2**32:
         return "unknown"
     if appid in result.appids:
         return "owned"
-    if result.status == "ok" and kind == "game":
+    if kind == "game":
         return "not_owned"
     return "unknown"
 
@@ -180,6 +187,7 @@ def offer_ownership(conn) -> dict[int, list[dict]]:
             platform_accounts,
             platform_accounts.c.id == account_ownership.c.account_id,
         )
+        .where(platform_accounts.c.enabled)
         .order_by(account_ownership.c.account_id)
     )
     result: dict[int, list[dict]] = {}
@@ -230,12 +238,20 @@ def record(conn, account, result: OwnedGamesResult | None, now: datetime) -> boo
     if result is None:
         state, message = "error", UNREADABLE
     else:
-        state, message = account_state(result), result.message
+        state = account_state(result)
+        message = MESSAGES.get(result.status, UNEXPECTED.message)
+        if result.status == "error" and result.message in (
+            "Réponse Steam invalide",
+            "Limite de requêtes Steam atteinte",
+            "SteamID64 invalide",
+        ):
+            message = result.message
     updated = conn.execute(
         update(platform_accounts)
         .where(
             and_(
                 platform_accounts.c.id == account.id,
+                platform_accounts.c.enabled,
                 platform_accounts.c.public_id == account.public_id,
                 platform_accounts.c.secret == account.secret,
             )
@@ -277,7 +293,7 @@ async def check_account(state, account) -> None:
     del key
     with state.db.begin() as conn:
         record(conn, account, result, state.clock())
-    outcome = "clé illisible" if result is None else result.status
+    outcome = "clé illisible" if result is None else account_state(result)
     log.info("Possession, compte %d : %s", account.id, outcome)
 
 
@@ -288,13 +304,21 @@ async def check_accounts(state, account_ids=None) -> int:
     """
     async with ownership_lock(state):
         with state.db.connect() as conn:
-            accounts = load_accounts(conn, account_ids)
-        for account in accounts:
+            ids = [row.id for row in load_accounts(conn, account_ids)]
+        count = 0
+        for account_id in ids:
             try:
+                # Un autre compte peut avoir changé pendant l'appel précédent.
+                with state.db.connect() as conn:
+                    current = load_accounts(conn, [account_id])
+                if not current:
+                    continue
+                account = current[0]
+                count += 1
                 await check_account(state, account)
             except Exception as exc:  # noqa: BLE001 - isolement par compte
-                log.error("Possession, compte %d : %s", account.id, type(exc).__name__)
-        return len(accounts)
+                log.error("Possession, compte %d : %s", account_id, type(exc).__name__)
+        return count
 
 
 async def check_accounts_safely(state, account_ids=None) -> None:

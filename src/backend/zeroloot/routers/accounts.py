@@ -38,7 +38,7 @@ MAX_ID = 2**63 - 1
 
 LABEL = {"min_length": 1, "max_length": 100, "pattern": r"\S"}
 # Une clé collée par erreur dans le libellé serait stockée et affichée en clair.
-KEY_LIKE = re.compile(r"[0-9a-fA-F]{32}")
+KEY_LIKE = re.compile(r"[0-9a-fA-F]{32}|[0-9]{17}")
 
 
 class Strict(BaseModel):
@@ -110,7 +110,7 @@ def serialize(row) -> dict:
         "id": row.id,
         "platform": row.platform,
         "label": row.label,
-        "steam_id": row.public_id,
+        "steam_id": HIDDEN + row.public_id[-4:],
         "key_hint": key_hint(row),
         "enabled": row.enabled,
         "state": row.state,
