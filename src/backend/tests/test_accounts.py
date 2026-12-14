@@ -208,7 +208,7 @@ def test_crud_never_exposes_key(client, steam, caplog):
     assert result.status_code == 201
     account = result.json()
     assert set(account) == ACCOUNT_KEYS
-    assert account["label"] == "Principal" and account["steam_id"] == sid
+    assert account["label"] == "Principal" and account["steam_id"] == "••••" + sid[-4:]
     assert account["key_hint"] == "••••" + key[-4:]
     assert (account["enabled"], account["state"], account["message"]) == (
         True,
@@ -250,7 +250,7 @@ def test_crud_never_exposes_key(client, steam, caplog):
     assert client.get(ACCOUNTS).json() == []
 
     for response in responses:
-        for secret in (key, other, key.lower(), other.lower()):
+        for secret in (key, other, key.lower(), other.lower(), sid):
             assert secret not in response.text
     for secret in (key, other, sid):
         assert secret not in caplog.text
@@ -273,6 +273,7 @@ def test_validation_without_echo(client):
         {"label": "a", "steam_id": sid, "api_key": key[:-1]},
         {"label": "a", "steam_id": sid, "api_key": key[:-1] + "Z"},
         {"label": f"Ma clé {key}", "steam_id": sid, "api_key": key},
+        {"label": f"Mon profil {sid}", "steam_id": sid, "api_key": key},
         {"label": "", "steam_id": sid, "api_key": key},
         {"label": "a" * 101, "steam_id": sid, "api_key": key},
         {"label": "a", "steam_id": sid, "api_key": key, "platform": "epic"},
@@ -475,6 +476,47 @@ def test_disabled_accounts_skipped(client, connector, steam):
     assert len(steam.calls) == 1
     assert statuses(client, disabled["id"]) == {}
     assert statuses(client, active["id"]) == {game: "not_owned"}
+
+
+def test_disable_during_check(client, connector, steam):
+    game = appid()
+    connector.result = [support.offer("steam", game)]
+    scan(client, at(0))
+    first, body = create(client)
+    create(client)
+    steam.results[body["steam_id"]] = ok(game)
+    check(client, first["id"])
+    assert statuses(client, first["id"]) == {game: "owned"}
+
+    def disable(key, sid):
+        with app.state.db.begin() as conn:
+            conn.execute(update(platform_accounts).values(enabled=False))
+        return ok()
+
+    steam.get_owned_games = disable
+    assert client.portal.call(ownership.check_accounts, app.state) == 1
+    assert statuses(client, first["id"]) == {}
+    with app.state.db.connect() as conn:
+        assert conn.execute(select(account_ownership.c.status)).scalars().all() == [
+            "owned"
+        ]
+
+
+def test_untrusted_result(client, steam, caplog):
+    account, body = create(client)
+    sid = body["steam_id"]
+    steam.results[sid] = OwnedGamesResult(sid, frozenset(), body["api_key"])
+    caplog.set_level(logging.INFO)
+    check(client, account["id"])
+    assert account_row(account["id"]).message == "Steam injoignable"
+    assert sid not in caplog.text
+    assert body["api_key"] not in client.get(ACCOUNTS).text
+
+
+def test_invalid_appid_and_private_library():
+    assert ownership.classify(ok(), "9" * 5000, "game") == "unknown"
+    private = OwnedGamesResult("private", frozenset({1}), "")
+    assert ownership.classify(private, "1", "game") == "unknown"
 
 
 def test_delete_cascades(client, connector, steam):
