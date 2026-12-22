@@ -5,6 +5,7 @@ import type {
   NotificationStatus,
   NotificationType,
   OfferKind,
+  OfferMark,
   OfferStatus,
   OwnershipStatus,
   ScanStatus,
@@ -91,6 +92,11 @@ export const OWNERSHIP_STATUS_TONES: Record<OwnershipStatus, string> = {
   owned: 'success',
   not_owned: 'info',
   unknown: 'neutral',
+};
+
+export const OFFER_MARK_LABELS: Record<OfferMark, string> = {
+  owned: 'Déjà possédée',
+  ignored: 'Ignorée',
 };
 
 /** Maps any state/status to a badge tone (CSS modifier). */

@@ -487,6 +487,10 @@ input[type='search'] {
   text-decoration: none;
 }
 
+.offer-marks {
+  margin-top: 0.6rem;
+}
+
 .stat-title {
   font-weight: 700;
   margin: 0;

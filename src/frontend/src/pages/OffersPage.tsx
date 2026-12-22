@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { aggregateOwnership, isOwnedByAll, offerAccountOwnership, ownershipTooltip } from '../accounts/ownership';
+import { aggregateOwnership, isSettled, offerAccountOwnership, ownershipTooltip } from '../accounts/ownership';
 import { api } from '../api/client';
-import type { Offer, OfferFilters, OfferKind, OfferStatusFilter, Platform } from '../api/types';
+import type { Offer, OfferFilters, OfferKind, OfferMark, OfferStatusFilter, Platform } from '../api/types';
 import { Badge } from '../components/Badge';
 import {
   CONNECTOR_STATE_LABELS,
   KIND_LABELS,
+  OFFER_MARK_LABELS,
   OFFER_STATUS_LABELS,
   OWNERSHIP_STATUS_LABELS,
   OWNERSHIP_STATUS_TONES,
@@ -78,13 +79,21 @@ export function OffersPage() {
     };
   }, [filters, key]);
 
+  // Applies a successful mark to the loaded list, without reloading it.
+  const applyMark = (id: number, mark: OfferMark | null) =>
+    setResult((prev) =>
+      prev?.kind === 'ready'
+        ? { ...prev, items: prev.items.map((offer) => (offer.id === id ? { ...offer, mark } : offer)) }
+        : prev,
+    );
+
   const loading = result?.key !== key;
   const platformNames = useMemo(() => new Map(platforms.map((p) => [p.slug, p.name])), [platforms]);
   const troubled = platforms.filter((p) => p.enabled && (p.state === 'degraded' || p.state === 'error'));
   const filtered = Boolean(platform || kind || query) || status !== 'current';
-  // Client-side only: offers owned by every account are hidden; not owned / unknown ones stay visible.
+  // Client-side only: offers owned by every account or marked by hand are hidden; others stay visible.
   const items = result?.kind === 'ready' ? result.items : [];
-  const visible = hideOwned ? items.filter((offer) => !isOwnedByAll(offer)) : items;
+  const visible = hideOwned ? items.filter((offer) => !isSettled(offer)) : items;
   const hiddenCount = items.length - visible.length;
 
   return (
@@ -133,7 +142,7 @@ export function OffersPage() {
         </div>
         <label className="radio">
           <input type="checkbox" checked={hideOwned} onChange={(e) => setHideOwned(e.target.checked)} />
-          Masquer les offres possédées
+          Masquer les offres possédées ou ignorées
         </label>
       </form>
 
@@ -163,10 +172,10 @@ export function OffersPage() {
           <p className="muted" aria-live="polite">
             {result.total} offre{result.total > 1 ? 's' : ''}
             {hiddenCount > 0 &&
-              ` (${hiddenCount} masquée${hiddenCount > 1 ? 's' : ''} car déjà possédée${hiddenCount > 1 ? 's' : ''})`}
+              ` (${hiddenCount} masquée${hiddenCount > 1 ? 's' : ''} car possédée${hiddenCount > 1 ? 's' : ''} ou ignorée${hiddenCount > 1 ? 's' : ''})`}
           </p>
           {result.items.length > 0 && visible.length === 0 ? (
-            <div className="card empty">Toutes ces offres sont déjà possédées par vos comptes.</div>
+            <div className="card empty">Toutes ces offres sont déjà possédées ou ignorées.</div>
           ) : result.items.length === 0 ? (
             <div className="card empty">
               {filtered
@@ -177,7 +186,7 @@ export function OffersPage() {
             <ul className="offer-grid" aria-label="Offres gratuites détectées">
               {visible.map((offer) => (
                 <li key={offer.id}>
-                  <OfferCard offer={offer} now={now} platformNames={platformNames} />
+                  <OfferCard offer={offer} now={now} platformNames={platformNames} onMarked={applyMark} />
                 </li>
               ))}
             </ul>
@@ -192,10 +201,29 @@ interface OfferCardProps {
   offer: Offer;
   now: Date;
   platformNames: Map<string, string>;
+  /** Called after the server accepted a mark; absent = read-only card (no buttons). */
+  onMarked?: (id: number, mark: OfferMark | null) => void;
 }
 
-export function OfferCard({ offer, now, platformNames }: OfferCardProps) {
+export function OfferCard({ offer, now, platformNames, onMarked }: OfferCardProps) {
   const titleId = useId();
+  const [busy, setBusy] = useState(false);
+  const [markError, setMarkError] = useState<string | null>(null);
+  const mark = offer.mark ?? null;
+
+  const changeMark = async (next: OfferMark | null) => {
+    setBusy(true);
+    setMarkError(null);
+    try {
+      const saved = await api.setOfferMark(offer.id, next);
+      onMarked?.(offer.id, saved.mark);
+    } catch (error) {
+      setMarkError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const accountOwnership = offerAccountOwnership(offer);
   const owned = aggregateOwnership(accountOwnership);
   const deadline = offer.status === 'upcoming' ? offer.starts_at : offer.ends_at;
@@ -220,6 +248,11 @@ export function OfferCard({ offer, now, platformNames }: OfferCardProps) {
               {OWNERSHIP_STATUS_LABELS[owned]}
             </Badge>
           )}
+          {mark && (
+            <Badge tone={mark === 'owned' ? 'success' : 'neutral'} title="Marquage manuel : plus de notification">
+              {OFFER_MARK_LABELS[mark]}
+            </Badge>
+          )}
           {offer.license_platform && offer.license_platform !== offer.platform && (
             <Badge tone="neutral">Licence : {platformNames.get(offer.license_platform) ?? offer.license_platform}</Badge>
           )}
@@ -236,6 +269,47 @@ export function OfferCard({ offer, now, platformNames }: OfferCardProps) {
         >
           Voir l’offre officielle
         </a>
+        {onMarked && 'mark' in offer && (
+          <div className="actions offer-marks">
+            {mark ? (
+              <button
+                type="button"
+                className="button button-ghost"
+                disabled={busy}
+                aria-label={`Retirer le marquage de « ${offer.title} »`}
+                onClick={() => void changeMark(null)}
+              >
+                Annuler le marquage
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  aria-label={`Marquer « ${offer.title} » comme déjà possédée`}
+                  onClick={() => void changeMark('owned')}
+                >
+                  Je l’ai déjà
+                </button>
+                <button
+                  type="button"
+                  className="button button-ghost"
+                  disabled={busy}
+                  aria-label={`Ignorer « ${offer.title} »`}
+                  onClick={() => void changeMark('ignored')}
+                >
+                  Ignorer
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {markError && (
+          <p role="alert" className="alert alert-error small">
+            {markError}
+          </p>
+        )}
       </div>
     </article>
   );

@@ -22,6 +22,7 @@
 **En cours** : rien en exécution.
 - Premier scan réel (14/12/2026) et correctifs : lien Epic des jeux mystère (`productSlug` littéral `"[]"` → page `/free-games`) ; Steam : une remise de 100 % suffit (l'API renvoie parfois `final == initial`) ; GOG : bloc BEM `giveaway` reconnu en plus de `giveaway-banner` (non vérifié sur un vrai cadeau, aucun en cours). Résultat réel : Epic 2, Steam 2 DLC, GOG 0.
 - Phase 7 entamée : connecteur itch.io (D010), 18 offres réelles trouvées le 14/12/2026.
+- Marquage manuel des offres (D011, 22/12/2026) : boutons « Je l'ai déjà » / « Ignorer » sur la page Offres, migration `0005`, offres marquées exclues des annonces et rappels. pytest 221, Vitest 99.
 
 **Restant**
 1. **Premier scan réel contrôlé** (avec accord explicite) : un seul `POST /api/v1/scans` sur une instance locale lancée avec `ZEROLOOT_SCAN_INTERVAL_HOURS=0`, comparer aux pages officielles, corriger les connecteurs, remplacer les fixtures synthétiques par des réponses réelles anonymisées.

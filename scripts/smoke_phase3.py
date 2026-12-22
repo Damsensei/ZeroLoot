@@ -159,6 +159,7 @@ def main() -> None:
                 "ownership", "license_platform", "url", "image_url", "starts_at",
                 "ends_at", "first_seen_at", "last_seen_at", "status",
                 "account_ownership",  # phase 5 (D009), liste vide sans compte
+                "mark",  # D011, null sans marquage manuel
             }  # fmt: skip
             check(
                 all(set(item) == fields for item in offers["items"]),

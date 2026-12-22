@@ -48,6 +48,7 @@ Phases 0 à 2 terminées. Phase 3 (découverte MVP sans compte : Epic, Steam, GO
   - `POST /api/v1/accounts/{id}/check` (corps `{}`) → 202 `{"status":"queued"}`, 409 si le compte est désactivé.
   - `GET|PUT /api/v1/accounts/settings` → `{notify_skip_owned}` (vrai par défaut).
   - `GET /api/v1/offers` : chaque offre porte `account_ownership: [{account_id, account_label, status (owned|not_owned|unknown), checked_at}]` (comptes activés, liste vide sans compte), distinct de `ownership`.
+- D011 (session requise ; écriture sous `/api/v1/offers` en JSON, 415 sinon) : `PUT /api/v1/offers/{id}/mark` avec `{"mark": "owned"|"ignored"|null}` → 200 `{id, mark}`, 404 si l'offre est inconnue. `GET /api/v1/offers` : champ `mark` par offre.
 - Les POST `auth/setup`, `auth/login`, `auth/logout` et `scans` exigent `Content-Type: application/json` (415 sinon).
 - `/api/*` inconnu → 404 JSON. Toutes les réponses `/api/*` portent `Cache-Control: no-store`. Toute autre route GET sert le fichier statique correspondant, ou `index.html` en repli (SPA).
 
@@ -57,6 +58,7 @@ Phases 0 à 2 terminées. Phase 3 (découverte MVP sans compte : Epic, Steam, GO
 
 - Migration `0003` (D008, avec downgrade) : `notification_channels` (webhook chiffré, indice masqué, préférences, filtres, `AUTOINCREMENT`) et `notifications` (outbox, UNIQUE `(channel_id, dedup_key)`, index `(status, next_attempt_at)` et `created_at`) ; réglages dans `settings` (clé `notifications`).
 - Migration `0004` (D009, avec downgrade) : `platform_accounts` (secret = jeton `v1.` de `SecretBox`, usage `platform_account`, `AUTOINCREMENT`) et `ownership` (UNIQUE `(account_id, offer_id)`, `ON DELETE CASCADE`, index sur `offer_id`) ; réglage `notify_skip_owned` dans `settings` (clé `ownership`).
+- Migration `0005` (D011, avec downgrade) : `offer_marks` (`offer_id` clé primaire, `ON DELETE CASCADE`, `mark` ∈ {owned, ignored}, `marked_at`).
 
 ## Frontend
 - Page Offres : filtres (statut, plateforme, type, recherche), lien officiel, compte à rebours de fin, badges plateforme et type, état vide ; badge Possédé / Non possédé / Inconnu par compte et case « Masquer les offres possédées » (phase 5).

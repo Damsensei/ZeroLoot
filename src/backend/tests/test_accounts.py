@@ -134,7 +134,7 @@ def account_row(account_id):
 def test_migration(tmp_path):
     engine = database(tmp_path)
     try:
-        assert test_migrations.version(engine) == "0004"
+        assert test_migrations.version(engine) == "0005"
         tables = set(inspect(engine).get_table_names())
         assert {"platform_accounts", "ownership"} <= tables
         with engine.begin() as conn:
@@ -183,7 +183,7 @@ def test_migration(tmp_path):
             assert conn.scalar(text("SELECT count(*) FROM settings")) == 0
 
         test_migrations.migrate(engine, command.upgrade, "head")
-        assert test_migrations.version(engine) == "0004"
+        assert test_migrations.version(engine) == "0005"
     finally:
         engine.dispose()
 

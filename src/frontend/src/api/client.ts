@@ -17,6 +17,8 @@ import type {
   NotificationSettingsUpdate,
   OfferFilters,
   OfferList,
+  OfferMark,
+  OfferMarkResult,
   PlatformList,
   ScanList,
   ScanStarted,
@@ -140,6 +142,8 @@ export const api = {
   logout: () => request<void>('/api/v1/auth/logout', { method: 'POST', body: {}, notifyUnauthorized: false }),
   systemInfo: () => request<SystemInfo>('/api/v1/system/info'),
   getOffers: (filters: OfferFilters = {}) => request<OfferList>(`/api/v1/offers?${offersQuery(filters)}`),
+  setOfferMark: (id: number, mark: OfferMark | null) =>
+    request<OfferMarkResult>(`/api/v1/offers/${id}/mark`, { method: 'PUT', body: { mark } }),
   getPlatforms: () => request<PlatformList>('/api/v1/platforms'),
   getScans: (limit = 20, offset = 0) =>
     request<ScanList>(`/api/v1/scans?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`),

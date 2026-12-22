@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Offer } from '../api/types';
 import { PLATFORMS, makeAccountOwnership, makeOffer } from '../test/fixtures';
-import { STATUS_AUTHENTICATED, mockFetch, renderApp } from '../test/utils';
+import { STATUS_AUTHENTICATED, mockFetch, renderApp, sentBody } from '../test/utils';
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
@@ -198,16 +198,16 @@ describe('OffersPage', () => {
       expect(within(list).getAllByRole('article')).toHaveLength(4);
       const requests = urls.length;
 
-      await user.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées ou ignorées' }));
       expect(within(list).getAllByRole('article')).toHaveLength(3);
       expect(screen.queryByRole('heading', { name: 'Déjà Possédé' })).toBeNull();
       expect(screen.getByRole('heading', { name: 'Pas Possédé' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Possession Inconnue' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Sans Compte' })).toBeInTheDocument();
-      expect(screen.getByText(/1 masquée car déjà possédée/)).toBeInTheDocument();
+      expect(screen.getByText(/1 masquée car possédée ou ignorée/)).toBeInTheDocument();
       expect(urls).toHaveLength(requests);
 
-      await user.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées ou ignorées' }));
       expect(within(list).getAllByRole('article')).toHaveLength(4);
     });
 
@@ -215,8 +215,92 @@ describe('OffersPage', () => {
       setup([OWNED_OFFERS[0]]);
       renderApp('/offers');
       await screen.findByRole('list', { name: 'Offres gratuites détectées' });
-      await userEvent.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées' }));
-      expect(screen.getByText('Toutes ces offres sont déjà possédées par vos comptes.')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées ou ignorées' }));
+      expect(screen.getByText('Toutes ces offres sont déjà possédées ou ignorées.')).toBeInTheDocument();
+    });
+  });
+
+  describe('manual marks (D011)', () => {
+    const findCard = async (title: string) => {
+      const heading = await screen.findByRole('heading', { name: title });
+      return heading.closest('article') as HTMLElement;
+    };
+
+    function setupMarks(offers: Offer[], reply: (body: unknown, url: string) => { status: number; body?: unknown }) {
+      const calls: { url: string; body: unknown }[] = [];
+      mockFetch({
+        'GET /api/v1/auth/status': { status: 200, body: STATUS_AUTHENTICATED },
+        'GET /api/v1/platforms': { status: 200, body: { items: PLATFORMS } },
+        'GET /api/v1/offers': { status: 200, body: { items: offers, total: offers.length } },
+        'PUT /api/v1/offers/7/mark': (init, url) => {
+          const body = sentBody(init);
+          calls.push({ url, body });
+          return reply(body, url);
+        },
+      });
+      return calls;
+    }
+
+    const accept = (body: unknown) => ({ status: 200, body: { id: 7, ...(body as object) } });
+
+    it('marks an offer as already owned and shows the badge', async () => {
+      const calls = setupMarks([makeOffer({ id: 7, title: 'Jeu Marqué' })], accept);
+      const user = userEvent.setup();
+      renderApp('/offers');
+      const c = within(await findCard('Jeu Marqué'));
+      await user.click(c.getByRole('button', { name: 'Marquer « Jeu Marqué » comme déjà possédée' }));
+      expect(await c.findByText('Déjà possédée')).toBeInTheDocument();
+      expect(calls).toEqual([{ url: '/api/v1/offers/7/mark', body: { mark: 'owned' } }]);
+      expect(c.getByRole('button', { name: 'Retirer le marquage de « Jeu Marqué »' })).toBeInTheDocument();
+      expect(c.queryByRole('button', { name: 'Ignorer « Jeu Marqué »' })).toBeNull();
+    });
+
+    it('ignores an offer, then clears the mark', async () => {
+      const calls = setupMarks([makeOffer({ id: 7, title: 'Jeu Marqué' })], accept);
+      const user = userEvent.setup();
+      renderApp('/offers');
+      const c = within(await findCard('Jeu Marqué'));
+      await user.click(c.getByRole('button', { name: 'Ignorer « Jeu Marqué »' }));
+      expect(await c.findByText('Ignorée')).toBeInTheDocument();
+      await user.click(c.getByRole('button', { name: 'Retirer le marquage de « Jeu Marqué »' }));
+      await waitFor(() => expect(c.queryByText('Ignorée')).toBeNull());
+      expect(calls.map((call) => call.body)).toEqual([{ mark: 'ignored' }, { mark: null }]);
+    });
+
+    it('hides marked offers with the filter', async () => {
+      setupMarks(
+        [makeOffer({ id: 7, title: 'Jeu Ignoré', mark: 'ignored' }), makeOffer({ id: 8, title: 'Jeu Libre' })],
+        accept,
+      );
+      const user = userEvent.setup();
+      renderApp('/offers');
+      const list = await screen.findByRole('list', { name: 'Offres gratuites détectées' });
+      expect(within(list).getAllByRole('article')).toHaveLength(2);
+      await user.click(screen.getByRole('checkbox', { name: 'Masquer les offres possédées ou ignorées' }));
+      expect(within(list).getAllByRole('article')).toHaveLength(1);
+      expect(screen.getByText(/1 masquée car possédée ou ignorée/)).toBeInTheDocument();
+    });
+
+    it('keeps the card unchanged and shows an error when the server refuses', async () => {
+      setupMarks([makeOffer({ id: 7, title: 'Jeu Marqué' })], () => ({
+        status: 404,
+        body: { detail: 'Offre inconnue' },
+      }));
+      const user = userEvent.setup();
+      renderApp('/offers');
+      const c = within(await findCard('Jeu Marqué'));
+      await user.click(c.getByRole('button', { name: 'Marquer « Jeu Marqué » comme déjà possédée' }));
+      expect(await c.findByRole('alert')).toHaveTextContent('Offre inconnue');
+      expect(c.queryByText('Déjà possédée')).toBeNull();
+    });
+
+    it('shows no mark buttons for an older backend without the field', async () => {
+      const legacy = makeOffer({ id: 7, title: 'Ancien' });
+      delete legacy.mark;
+      setupMarks([legacy], accept);
+      renderApp('/offers');
+      const c = within(await findCard('Ancien'));
+      expect(c.queryByRole('button', { name: /Ignorer/ })).toBeNull();
     });
   });
 });

@@ -155,3 +155,18 @@ account_ownership = Table(
     Column("checked_at", DateTime, nullable=False),
     UniqueConstraint("account_id", "offer_id"),
 )
+
+# Marquage manuel (D011) : `owned` (déjà possédée) ou `ignored`. Les scans n'y
+# touchent jamais ; une offre marquée n'est plus annoncée ni rappelée.
+offer_marks = Table(
+    "offer_marks",
+    metadata,
+    Column(
+        "offer_id",
+        Integer,
+        ForeignKey("offers.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("mark", Text, nullable=False),
+    Column("marked_at", DateTime, nullable=False),
+)

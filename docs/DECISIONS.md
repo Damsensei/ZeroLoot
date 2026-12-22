@@ -112,3 +112,11 @@ Le déploiement vit dans DMS-PROD (`ANSIBLE/playbooks/docker/projects/zeroloot`,
 - Liens acceptés uniquement en `https://itch.io` ou `https://*.itch.io`. L'identifiant externe est `auteur.itch.io/jeu`.
 - Limite connue : le flux ne liste qu'une partie des soldes (environ 36 entrées, dont 18 à 100 % le 14/12/2026). La découverte itch.io est donc partielle.
 - Parsing XML en bibliothèque standard (`xml.etree`) : réponse plafonnée par `base.read`. Expat récent protège contre l'expansion d'entités.
+
+## D011 — 2026-12-22 — Marquage manuel des offres (« Je l'ai déjà » / « Ignorer »)
+- Contexte : sans clé Web API, Steam ne permet plus de lire une bibliothèque de façon anonyme (vérifié le 22/12/2026 : `/profiles/<id>/games?xml=1` et la page HTML redirigent vers la connexion, `dynamicstore/userdata` renvoie une liste vide sans cookie de session). Epic, GOG et itch.io n'ont aucune API de possession.
+- Décision : l'utilisateur marque une offre `owned` (déjà possédée) ou `ignored`, sur toutes les plateformes, sans compte ni identifiant. Table `offer_marks` (migration `0005`, clé = `offer_id`, `ON DELETE CASCADE`, contrainte CHECK), jamais touchée par les scans.
+- Une offre marquée n'est plus annoncée ni rappelée, quel que soit le réglage `notify_skip_owned`. L'envoi manuel « offres en cours » reste inchangé.
+- API : champ `mark` (`owned`|`ignored`|`null`) dans `GET /api/v1/offers` ; `PUT /api/v1/offers/{id}/mark` avec `{"mark": …}` (`null` retire), 404 si l'offre est inconnue, corps JSON obligatoire (415 sinon).
+- Écarté : l'import du cookie de session Steam (`steamLoginSecure`). Il équivaut à un compte connecté et tombe dans le périmètre « sessions » de la phase 5, à valider explicitement.
+

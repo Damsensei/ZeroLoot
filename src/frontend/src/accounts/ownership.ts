@@ -25,3 +25,8 @@ export function ownershipTooltip(entries: AccountOwnership[]): string {
 export function isOwnedByAll(offer: Offer): boolean {
   return aggregateOwnership(offerAccountOwnership(offer)) === 'owned';
 }
+
+/** Hidden by the offers filter: owned by every account, or marked by hand (D011). */
+export function isSettled(offer: Offer): boolean {
+  return Boolean(offer.mark) || isOwnedByAll(offer);
+}

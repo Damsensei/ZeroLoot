@@ -38,6 +38,8 @@ export type OfferStatus = 'upcoming' | 'active' | 'expired';
 export type OfferStatusFilter = 'current' | 'active' | 'upcoming' | 'expired' | 'all';
 export type OfferKind = 'game' | 'dlc';
 export type OfferOwnership = 'permanent' | 'subscription';
+/** D011: manual mark, set by the user; marked offers are never announced nor reminded. */
+export type OfferMark = 'owned' | 'ignored';
 
 export interface Offer {
   id: number;
@@ -57,6 +59,13 @@ export interface Offer {
   status: OfferStatus;
   /** Phase 5: per-account ownership (empty when no account). Distinct from `ownership` (licence type). */
   account_ownership?: AccountOwnership[];
+  /** D011: manual mark (`null` = none). Missing on older backends. */
+  mark?: OfferMark | null;
+}
+
+export interface OfferMarkResult {
+  id: number;
+  mark: OfferMark | null;
 }
 
 export interface OfferList {

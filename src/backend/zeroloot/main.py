@@ -29,7 +29,7 @@ JSON_ONLY = {
     "/api/v1/scans",
 }
 # Toute écriture sous ce préfixe exige un corps JSON (protection CSRF de base).
-JSON_PREFIXES = ("/api/v1/notifications", "/api/v1/accounts")
+JSON_PREFIXES = ("/api/v1/notifications", "/api/v1/accounts", "/api/v1/offers")
 JSON_METHODS = {"POST", "PUT", "DELETE", "PATCH"}
 
 

@@ -27,7 +27,14 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from .crypto import CryptoUnavailable, DecryptionError, SecretBox
 from .steam_api import OwnedGamesResult, SteamApiClient
 from .store import aware, last_ok_scans, offer_status
-from .tables import account_ownership, offers, platform_accounts, platforms, settings
+from .tables import (
+    account_ownership,
+    offer_marks,
+    offers,
+    platform_accounts,
+    platforms,
+    settings,
+)
 
 log = logging.getLogger("zeroloot.ownership")
 
@@ -167,10 +174,41 @@ def owned_by_all(conn) -> set[int]:
 
 
 def skipped_offers(conn) -> set[int]:
-    """Offres à ne pas notifier (réglage `notify_skip_owned`)."""
+    """Offres à ne pas notifier.
+
+    Toujours les offres marquées à la main (D011) ; en plus, si le réglage
+    `notify_skip_owned` est actif, celles possédées par tous les comptes.
+    """
+    marked = set(offer_marks_by_id(conn))
     if not get_settings(conn)["notify_skip_owned"]:
-        return set()
-    return owned_by_all(conn)
+        return marked
+    return marked | owned_by_all(conn)
+
+
+# --- Marquage manuel (D011) ---------------------------------------------------
+
+MARKS = ("owned", "ignored")
+
+
+def offer_marks_by_id(conn) -> dict[int, str]:
+    return {
+        row.offer_id: row.mark
+        for row in conn.execute(select(offer_marks.c.offer_id, offer_marks.c.mark))
+    }
+
+
+def set_mark(conn, offer_id: int, mark: str | None, now: datetime) -> None:
+    """Pose (`owned` | `ignored`) ou retire (`None`) le marquage d'une offre."""
+    if mark is None:
+        conn.execute(delete(offer_marks).where(offer_marks.c.offer_id == offer_id))
+        return
+    if mark not in MARKS:
+        raise ValueError("Marquage invalide")
+    values = {"mark": mark, "marked_at": now}
+    statement = sqlite_insert(offer_marks).values(offer_id=offer_id, **values)
+    conn.execute(
+        statement.on_conflict_do_update(index_elements=["offer_id"], set_=values)
+    )
 
 
 def offer_ownership(conn) -> dict[int, list[dict]]:

@@ -29,6 +29,7 @@ export function makeOffer(overrides: Partial<Offer> = {}): Offer {
     last_seen_at: '2026-12-13T10:00:00Z',
     status: 'active',
     account_ownership: [],
+    mark: null,
     ...overrides,
   };
 }
